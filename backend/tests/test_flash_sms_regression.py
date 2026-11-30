@@ -195,6 +195,23 @@ def test_batch_running_flash_is_immutable_and_ended_flash_is_editable(isolated_d
     assert _task_snapshot("batch", ended) == before
 
 
+@pytest.mark.parametrize("kind", ["batch", "realtime"])
+def test_completed_campaign_can_extend_end_time(isolated_db, kind):
+    smpp_id = _insert_smpp(f"{kind}-completed-smpp")
+    campaign_id = _insert_activity(kind, "completed", smpp_id)
+    _insert_tasks(kind, campaign_id, smpp_id, ("accepted",))
+    before = _task_snapshot(kind, campaign_id)
+    model = BatchCampaignUpdate if kind == "batch" else RealtimeCampaignUpdate
+    service = batch_campaign_service if kind == "batch" else realtime_campaign_service
+    updated = service.update(
+        campaign_id,
+        model(name=f"{kind}-completed-renamed", end_time="2027-01-01 00:00:00", flash_sms=True),
+    )
+    assert updated["status"] == "completed"
+    assert updated["end_time"] == "2027-01-01 00:00:00"
+    assert updated["flash_sms"] is True
+    assert _task_snapshot(kind, campaign_id) == before
+
 def test_batch_status_update_publishes_dispatch_generation_to_vnext(isolated_db, monkeypatch):
     from services import vnext_service
 

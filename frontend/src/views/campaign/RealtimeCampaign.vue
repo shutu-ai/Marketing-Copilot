@@ -103,10 +103,10 @@
             <el-button text type="primary" size="small" @click="$router.push('/campaign/realtime/' + row.id)">
               {{ $t('campaign.detail') }}
             </el-button>
-            <template v-if="row.status === 'not_started' || row.status === 'paused' || row.status === 'ended'">
+            <template v-if="row.status === 'not_started' || row.status === 'paused' || ['ended', 'completed'].includes(row.status)">
               <span :title="startHint(row)">
                 <el-button v-if="canManage" text type="warning" size="small" :disabled="!isReady(row)" @click="handleStart(row)">
-                  {{ row.status === 'ended' ? $t('campaign.restart') : row.status === 'paused' ? $t('campaign.resume') : $t('campaign.start') }}
+                  {{ ['ended', 'completed'].includes(row.status) ? $t('campaign.restart') : row.status === 'paused' ? $t('campaign.resume') : $t('campaign.start') }}
                 </el-button>
               </span>
             </template>
@@ -170,7 +170,7 @@
                 <span class="field-card__label">{{ $t('legacy.xb1b4be1b') }}</span>
                 <el-switch v-model="editForm.use_whitelist" :active-text="$t('legacy.xdf16ffce')" :inactive-text="$t('legacy.x8755a53c')" />
               </div>
-              <div v-if="editForm.status !== 'ended'" class="field-card">
+              <div v-if="!['ended', 'completed'].includes(editForm.status)" class="field-card">
                 <span class="field-card__label">{{ $t('campaign.customDirectory') }}</span>
                 <div class="field-card__control">
                   <el-switch v-model="customDirectory" @change="handleCustomDirectoryChange" />
@@ -183,7 +183,7 @@
                   type="datetime"
                   :placeholder="$t('campaign.selectTime')"
                   value-format="YYYY-MM-DD HH:mm:ss"
-                  :disabled="editForm.status === 'ended'"
+                  :disabled="['ended', 'completed'].includes(editForm.status)"
                   style="width: 100%"
                 />
               </el-form-item>
@@ -695,7 +695,7 @@ async function handleSave() {
    }
     if (editForm.value.id && editForm.value.status === 'in_progress') {
       payload = { smpp_config_id: editForm.value.smpp_config_id || undefined }
-    } else if (editForm.value.id && (editForm.value.status === 'ended' || editForm.value.status === 'paused')) {
+    } else if (editForm.value.id && (editForm.value.status === 'ended' || editForm.value.status === 'paused' || editForm.value.status === 'completed')) {
       payload = {
         name: editForm.value.name,
         end_time: editForm.value.end_time,
@@ -764,7 +764,7 @@ async function handleUploadSubmit() {
 async function handleStart(row: Campaign) {
   try {
     await api.updateRealtimeCampaign(row.id, { status: 'in_progress' })
-    ElMessage.success(row.status === 'ended' ? i18n.global.t('legacy.x5a684a25') : i18n.global.t('legacy.xde05b7cf'))
+    ElMessage.success(['ended', 'completed'].includes(row.status) ? i18n.global.t('legacy.x5a684a25') : i18n.global.t('legacy.xde05b7cf'))
     await fetchList()
   } catch (e: any) {
     ElMessage.error(e.response?.data?.detail || i18n.global.t('legacy.x5fa802be'))

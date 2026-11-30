@@ -455,7 +455,7 @@ def update(campaign_id: int, data: BatchCampaignUpdate) -> Optional[dict]:
         old_dir = (existing_dict.get("campaign_dir") or "").strip()
         if new_dir and os.path.normcase(os.path.normpath(new_dir)) != os.path.normcase(os.path.normpath(old_dir)):
             raise ValueError("Cannot change campaign directory after a target list has been uploaded")
-    if existing_dict.get("status") == "ended":
+    if existing_dict.get("status") in {"ended", "completed"}:
         only_allowed = all(
             getattr(data, f, None) is None
             for f in ["start_time", "batch_size", "campaign_dir", "use_custom_directory"]

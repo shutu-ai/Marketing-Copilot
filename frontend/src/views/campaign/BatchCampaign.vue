@@ -103,7 +103,7 @@
           <template v-if="row.status === 'not_started' || row.status === 'ended' || row.status === 'completed'">
             <span :title="startHint(row)">
               <el-button v-if="canManage" text type="warning" size="small" :disabled="!isReady(row)" @click="handleStart(row)">
-                {{ row.status === 'ended' ? $t('campaign.restart') : $t('campaign.start') }}
+                {{ ['ended', 'completed'].includes(row.status) ? $t('campaign.restart') : $t('campaign.start') }}
               </el-button>
             </span>
           </template>
@@ -149,7 +149,7 @@
               <el-form-item class="form-grid__full" :label="$t('campaign.name')" required>
                 <el-input v-model="editForm.name" />
               </el-form-item>
-              <div v-if="editForm.status !== 'ended'" class="field-card form-grid__full">
+              <div v-if="!['ended', 'completed'].includes(editForm.status)" class="field-card form-grid__full">
                 <span class="field-card__label">{{ $t('campaign.customDirectory') }}</span>
                 <div class="field-card__control">
                   <el-switch v-model="customDirectory" @change="handleCustomDirectoryChange" />
@@ -162,7 +162,7 @@
                   type="datetime"
                   :placeholder="$t('campaign.selectTime')"
                   value-format="YYYY-MM-DD HH:mm:ss"
-                  :disabled="editForm.status === 'ended'"
+                  :disabled="['ended', 'completed'].includes(editForm.status)"
                   style="width: 100%"
                 />
               </el-form-item>
@@ -220,7 +220,7 @@
                   />
                 </el-form-item>
                 <el-form-item :label="$t('campaign.batchSize')">
-                  <el-input-number v-model="editForm.batch_size" :min="1" :max="10000" :disabled="editForm.status === 'ended'" style="width: 100%" />
+                  <el-input-number v-model="editForm.batch_size" :min="1" :max="10000" :disabled="['ended', 'completed'].includes(editForm.status)" style="width: 100%" />
                 </el-form-item>
                 <el-form-item class="form-grid__full" :label="$t('campaign.sendDays')">
                   <el-checkbox-group v-model="editForm.send_days" class="send-days">
@@ -422,7 +422,7 @@ function changePage(nextPage: number) {
 
 function showDialog(row: Campaign | null) {
   if (row) {
-    inProgressEdit.value = row.status !== 'not_started' && row.status !== 'ended'
+    inProgressEdit.value = !['not_started', 'ended', 'completed'].includes(row.status)
     customDirectory.value = Boolean(row.use_custom_directory)
     editForm.value = {
       id: row.id, name: row.name, start_time: row.start_time, end_time: row.end_time,
@@ -505,9 +505,9 @@ async function handleSave() {
       flash_sms: editForm.value.flash_sms,
       phone_prefix: phonePrefix || undefined,
     }
-    if (editForm.value.id && editForm.value.status !== 'not_started' && editForm.value.status !== 'ended') {
+    if (editForm.value.id && !['not_started', 'ended', 'completed'].includes(editForm.value.status)) {
       payload = { smpp_config_id: editForm.value.smpp_config_id || undefined }
-    } else if (editForm.value.id && editForm.value.status === 'ended') {
+    } else if (editForm.value.id && ['ended', 'completed'].includes(editForm.value.status)) {
       payload = {
         name: editForm.value.name,
         end_time: editForm.value.end_time,
