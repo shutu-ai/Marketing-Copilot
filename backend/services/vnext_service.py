@@ -1463,7 +1463,7 @@ def status() -> dict:
 def set_campaign_state(campaign_type: str, campaign_id: int, state: str, generation: int | None = None) -> dict:
     value = runtime()
     normalized = str(state).strip().lower()
-    if normalized not in {"running", "in_progress", "not_started", "paused", "cancelled", "ended", "cancel", "stopped", "pause", "resume"}:
+    if normalized not in {"running", "in_progress", "not_started", "paused", "cancelled", "ended", "completed", "cancel", "stopped", "pause", "resume"}:
         raise ValueError(f"unsupported VNext campaign state: {state}")
     if normalized in {"resume", "running", "in_progress"}:
         normalized = "running"

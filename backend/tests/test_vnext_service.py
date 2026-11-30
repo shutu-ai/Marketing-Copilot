@@ -278,6 +278,9 @@ def test_service_control_maps_campaign_states(tmp_path, monkeypatch):
     assert vnext_service.set_campaign_state("batch", 5, "in_progress")["state"] == "running"
     assert fake.last_control == ("batch", 5, "running")
 
+    assert vnext_service.set_campaign_state("batch", 5, "completed")["state"] == "cancelled"
+    assert fake.last_control == ("batch", 5, "cancelled")
+
 
 def test_vnext_stats_contract_uses_socket_written_as_sent(tmp_path, monkeypatch):
     fake = _FakeRuntime(tmp_path)
