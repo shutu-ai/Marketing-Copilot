@@ -2423,7 +2423,7 @@ def init_db():
         ("detail_logging", normalize_detail_logging(os.environ.get("MC_DETAIL_LOGGING", "0"))),
         ("sms_task_retention_days", os.environ.get("MC_VNEXT_RETENTION_DAYS", "7")),
         ("realtime_file_retention_days", "1"),
-        ("realtime_output_retention_days", "30"),
+        ("realtime_output_retention_days", "15"),
         ("realtime_match_chunk_size", os.environ.get("MC_REALTIME_MATCH_CHUNK_SIZE", "5000")),
         ("realtime_whitelist_build_chunk_size", os.environ.get("MC_REALTIME_WHITELIST_BUILD_CHUNK", "10000")),
         ("realtime_whitelist_build_memory_limit", os.environ.get("MC_REALTIME_WHITELIST_BUILD_MEMORY_LIMIT", "4GB")),

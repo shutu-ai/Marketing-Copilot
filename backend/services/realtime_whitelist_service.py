@@ -455,10 +455,10 @@ def whitelist_index_connect_config() -> dict:
         try:
             raw = settings_service.get_setting(
                 "realtime_whitelist_index_memory_limit",
-                os.environ.get("MC_REALTIME_WHITELIST_INDEX_MEMORY_LIMIT", "512MB"),
+                os.environ.get("MC_REALTIME_WHITELIST_INDEX_MEMORY_LIMIT", "16GB"),
             )
         except Exception:
-            raw = "512MB"
+            raw = "16GB"
         _whitelist_reader_config = {"memory_limit": str(raw)}
     return dict(_whitelist_reader_config)
 

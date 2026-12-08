@@ -30,9 +30,9 @@ _last_lease_recovery_at = 0.0
 
 def _configured_worker_count() -> int:
     try:
-        return max(1, min(16, int(os.environ.get("MC_REALTIME_INGEST_WORKERS", "4"))))
+        return max(1, min(16, int(os.environ.get("MC_REALTIME_INGEST_WORKERS", "8"))))
     except (TypeError, ValueError):
-        return 4
+        return 8
 
 
 def _remove_inbox_copy(path: str, campaign_dir: str, watch_dir: str = "") -> bool:

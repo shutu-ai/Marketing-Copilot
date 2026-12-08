@@ -167,7 +167,7 @@ const form = reactive({
   detail_logging: '0',
   sms_task_retention_days: 7,
   realtime_file_retention_days: 1,
-  realtime_output_retention_days: 30,
+  realtime_output_retention_days: 15,
   realtime_match_chunk_size: 5000,
   realtime_whitelist_build_memory_limit: '4GB',
   realtime_whitelist_build_threads: 1,
@@ -216,7 +216,7 @@ onMounted(async () => {
       } else if (s.key === 'realtime_file_retention_days') {
         form.realtime_file_retention_days = parseSettingNumber(s.value, 1)
       } else if (s.key === 'realtime_output_retention_days') {
-        form.realtime_output_retention_days = parseSettingNumber(s.value, 30)
+        form.realtime_output_retention_days = parseSettingNumber(s.value, 15)
       } else if (s.key === 'realtime_match_chunk_size') {
         form.realtime_match_chunk_size = parseSettingNumber(s.value, 5000)
       } else if (s.key === 'realtime_whitelist_build_memory_limit') {

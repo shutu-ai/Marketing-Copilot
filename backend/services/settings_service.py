@@ -12,7 +12,7 @@ RETENTION_SETTING_DEFAULTS = {
     # seven-day default.  Keep the legacy fallback aligned with that value.
     "sms_task_retention_days": "7",
     "realtime_file_retention_days": "1",
-    "realtime_output_retention_days": "30",
+    "realtime_output_retention_days": "15",
     "realtime_match_chunk_size": "5000",
     "realtime_whitelist_build_chunk_size": "10000",
     "realtime_whitelist_build_memory_limit": "4GB",
