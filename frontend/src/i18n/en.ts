@@ -209,6 +209,8 @@ export default {
     sendStartTime: 'Daily Start',
     sendEndTime: 'Daily End',
     sendDays: 'Send Days',
+    repeatEnabled: 'Repeat Sending',
+    repeatTip: 'When enabled, the whole target list is resent within the daily send window on each selected send day; when disabled, the list is sent once.',
     watchDir: 'Watch Directory',
     watchSource: 'Watch Source',
     localWatchSource: 'Local directory',

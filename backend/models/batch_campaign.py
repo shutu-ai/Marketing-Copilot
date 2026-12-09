@@ -17,6 +17,7 @@ class BatchCampaignCreate(BaseModel):
     smpp_config_id: Optional[int] = None
     flash_sms: Optional[bool] = False
     phone_prefix: Optional[str] = ""
+    repeat_enabled: Optional[bool] = False
 
 
 class BatchCampaignUpdate(BaseModel):
@@ -34,3 +35,4 @@ class BatchCampaignUpdate(BaseModel):
     smpp_config_id: Optional[int] = None
     flash_sms: Optional[bool] = None
     phone_prefix: Optional[str] = None
+    repeat_enabled: Optional[bool] = None

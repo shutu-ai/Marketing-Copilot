@@ -229,6 +229,10 @@
                     </el-checkbox>
                   </el-checkbox-group>
                 </el-form-item>
+                <el-form-item class="form-grid__full" :label="$t('campaign.repeatEnabled')">
+                  <el-switch v-model="editForm.repeat_enabled" />
+                  <div class="form-tip">{{ $t('campaign.repeatTip') }}</div>
+                </el-form-item>
                 <el-form-item class="form-grid__full" :label="$t('campaign.phonePrefix')" required>
                   <el-input
                     v-model="editForm.phone_prefix"
@@ -354,6 +358,7 @@ interface Campaign {
   smpp_config_id: number | null
   flash_sms: boolean
   phone_prefix: string
+  repeat_enabled: boolean
   created_at: string
 }
 
@@ -368,11 +373,12 @@ const saving = ref(false)
 const editForm = ref<{
   id: number; name: string; start_time: string; end_time: string;
   send_start_time: string; send_end_time: string; send_days: string[];
+  repeat_enabled: boolean;
   batch_size: number; campaign_dir: string; status: string;
   smpp_config_id: number | null; flash_sms: boolean; phone_prefix: string
 }>({
   id: 0, name: '', start_time: '', end_time: '',
-  send_start_time: '', send_end_time: '', send_days: [],
+  send_start_time: '', send_end_time: '', send_days: [], repeat_enabled: false,
   batch_size: 500, campaign_dir: '', status: 'not_started',
   smpp_config_id: null, flash_sms: false, phone_prefix: '',
 })
@@ -428,6 +434,7 @@ function showDialog(row: Campaign | null) {
       id: row.id, name: row.name, start_time: row.start_time, end_time: row.end_time,
       send_start_time: row.send_start_time || '', send_end_time: row.send_end_time || '',
       send_days: row.send_days || [], batch_size: row.batch_size || 500,
+      repeat_enabled: Boolean(row.repeat_enabled),
       campaign_dir: row.campaign_dir || '', status: row.status,
       smpp_config_id: row.smpp_config_id ?? null, flash_sms: Boolean(row.flash_sms), phone_prefix: row.phone_prefix || '',
     }
@@ -437,6 +444,7 @@ function showDialog(row: Campaign | null) {
     editForm.value = {
       id: 0, name: '', start_time: '', end_time: '',
       send_start_time: '', send_end_time: '', send_days: [], batch_size: 500, campaign_dir: '', status: 'not_started',
+      repeat_enabled: false,
       smpp_config_id: null, flash_sms: false, phone_prefix: '',
     }
   }
@@ -504,6 +512,7 @@ async function handleSave() {
       smpp_config_id: editForm.value.smpp_config_id || undefined,
       flash_sms: editForm.value.flash_sms,
       phone_prefix: phonePrefix || undefined,
+      repeat_enabled: editForm.value.repeat_enabled,
     }
     if (editForm.value.id && !['not_started', 'ended', 'completed'].includes(editForm.value.status)) {
       payload = { smpp_config_id: editForm.value.smpp_config_id || undefined }
@@ -516,6 +525,7 @@ async function handleSave() {
         send_days: editForm.value.send_days,
         smpp_config_id: editForm.value.smpp_config_id || undefined,
         flash_sms: editForm.value.flash_sms,
+        repeat_enabled: editForm.value.repeat_enabled,
       }
     }
     if (editForm.value.id) {

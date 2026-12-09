@@ -214,6 +214,8 @@ export default {
     sendStartTime: '每天开始',
     sendEndTime: '每天结束',
     sendDays: '发送日',
+    repeatEnabled: '重复发送',
+    repeatTip: '开启后，每个选中的发送日会在允许时间窗口内重新发送整个目标清单；关闭时保持现状，只发送一次。',
     watchDir: '监听目录',
     watchSource: '监听来源',
     localWatchSource: '本地目录',

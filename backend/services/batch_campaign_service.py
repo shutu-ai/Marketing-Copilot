@@ -392,12 +392,12 @@ def create(data: BatchCampaignCreate) -> dict:
 
     def write(conn):
         cursor = conn.execute(
-            "INSERT INTO batch_campaigns (name, start_time, end_time, send_start_time, send_end_time, send_days, batch_size, campaign_dir, use_custom_directory, sms_template_id, smpp_config_id, flash_sms, phone_prefix) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO batch_campaigns (name, start_time, end_time, send_start_time, send_end_time, send_days, batch_size, campaign_dir, use_custom_directory, sms_template_id, smpp_config_id, flash_sms, phone_prefix, repeat_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (name, data.start_time or "", data.end_time or "",
              data.send_start_time or "", data.send_end_time or "",
              _fmt_days(data.send_days), data.batch_size or 500, campaign_dir,
              use_custom_directory, data.sms_template_id, data.smpp_config_id,
-             bool(data.flash_sms), phone_prefix),
+             bool(data.flash_sms), phone_prefix, bool(data.repeat_enabled)),
         )
         return dict(conn.execute(
             "SELECT * FROM batch_campaigns WHERE id=?", (cursor.lastrowid,)
@@ -465,7 +465,7 @@ def update(campaign_id: int, data: BatchCampaignUpdate) -> Optional[dict]:
     elif existing_dict.get("status") != "not_started":
         only_allowed = all(
             getattr(data, f, None) is None
-            for f in ["name", "start_time", "end_time", "send_start_time", "send_end_time", "send_days", "batch_size", "campaign_dir", "use_custom_directory", "flash_sms"]
+            for f in ["name", "start_time", "end_time", "send_start_time", "send_end_time", "send_days", "batch_size", "campaign_dir", "use_custom_directory", "flash_sms", "repeat_enabled"]
         )
         if not only_allowed:
             raise ValueError("Campaign has already started - cannot edit")
@@ -475,7 +475,7 @@ def update(campaign_id: int, data: BatchCampaignUpdate) -> Optional[dict]:
         if data.phone_prefix is not None else None
     )
     fields = {}
-    for field in ["name", "start_time", "end_time", "status", "send_start_time", "send_end_time", "batch_size", "campaign_dir", "use_custom_directory", "sms_template_id", "smpp_config_id", "flash_sms", "phone_prefix"]:
+    for field in ["name", "start_time", "end_time", "status", "send_start_time", "send_end_time", "batch_size", "campaign_dir", "use_custom_directory", "sms_template_id", "smpp_config_id", "flash_sms", "phone_prefix", "repeat_enabled"]:
         value = getattr(data, field, None)
         if field == "phone_prefix":
             value = normalized_phone_prefix
@@ -876,12 +876,13 @@ def copy(campaign_id: int) -> Optional[dict]:
             return None
         orig = dict(row)
         cursor = conn.execute(
-            "INSERT INTO batch_campaigns (name, start_time, end_time, send_start_time, send_end_time, send_days, batch_size, sms_template_id, smpp_config_id, flash_sms, phone_prefix) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO batch_campaigns (name, start_time, end_time, send_start_time, send_end_time, send_days, batch_size, sms_template_id, smpp_config_id, flash_sms, phone_prefix, repeat_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (orig["name"] + " (Copy)", orig["start_time"], orig["end_time"],
              orig.get("send_start_time", ""), orig.get("send_end_time", ""),
              orig.get("send_days", "[]"), orig.get("batch_size", 500),
              orig.get("sms_template_id"), orig.get("smpp_config_id"),
-             bool(orig.get("flash_sms")), _normalize_phone_prefix(orig.get("phone_prefix", ""))),
+             bool(orig.get("flash_sms")), _normalize_phone_prefix(orig.get("phone_prefix", "")),
+             bool(orig.get("repeat_enabled"))),
         )
         new_row = conn.execute(
             "SELECT * FROM batch_campaigns WHERE id=?", (cursor.lastrowid,)
@@ -1662,6 +1663,68 @@ def process_batch(batch_id: int, batch_rows=None, campaign_override: Optional[di
         return {"success": False, "message": str(e)}
 
 
+def _maybe_repeat_reset(campaign: dict) -> bool:
+    """Requeue the whole target list once per allowed send day when idle."""
+    if not campaign.get("repeat_enabled"):
+        return False
+    active, _ = sms_task_service.campaign_is_active(campaign)
+    if not active:
+        return False
+    campaign_id = int(campaign["id"])
+    manifest_id = campaign.get("active_manifest_id")
+    today = datetime.now().strftime("%Y-%m-%d")
+    if str(campaign.get("last_repeat_date") or "") == today:
+        return False
+
+    def has_work(conn):
+        manifest_filter = ""
+        manifest_args: list = []
+        if manifest_id:
+            manifest_filter = " AND manifest_id=?"
+            manifest_args = [manifest_id]
+        row = conn.execute(
+            f"""SELECT
+                  (SELECT COUNT(*) FROM batch_campaign_batches
+                     WHERE campaign_id=?{manifest_filter}
+                       AND status IN ('pending','failed','processing')) AS batches,
+                  (SELECT COUNT(*) FROM sms_tasks
+                     WHERE campaign_type='batch' AND campaign_id=?
+                       AND status IN ('queued','retrying','sending','unknown')) AS tasks""",
+            [campaign_id] + manifest_args + [campaign_id],
+        ).fetchone()
+        return bool(row and (row["batches"] or row["tasks"]))
+
+    if read_transaction(has_work, operation="batch_campaign.repeat_gate"):
+        return False
+
+    def reset(conn):
+        current = conn.execute(
+            "SELECT status, COALESCE(last_repeat_date,'') AS last_repeat_date FROM batch_campaigns WHERE id=?",
+            (campaign_id,),
+        ).fetchone()
+        if not current or current["status"] != "in_progress" or current["last_repeat_date"] == today:
+            return False
+        conn.execute(
+            "UPDATE batch_campaigns SET last_repeat_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (today, campaign_id),
+        )
+        if manifest_id:
+            conn.execute(
+                """UPDATE batch_campaign_batches SET status='pending',updated_at=CURRENT_TIMESTAMP
+                   WHERE campaign_id=? AND manifest_id=?""",
+                (campaign_id, manifest_id),
+            )
+        else:
+            conn.execute(
+                """UPDATE batch_campaign_batches SET status='pending',updated_at=CURRENT_TIMESTAMP
+                   WHERE campaign_id=?""",
+                (campaign_id,),
+            )
+        return True
+
+    return bool(write_transaction(reset, attempts=3, operation="batch_campaign.repeat_reset"))
+
+
 def process_pending_batches(campaign_id: Optional[int] = None, target_batch_id: Optional[int] = None,
                             stop_event=None, max_batches: Optional[int] = None,
                             quantum_seconds: Optional[float] = None) -> dict:
@@ -1724,6 +1787,8 @@ def process_pending_batches(campaign_id: Optional[int] = None, target_batch_id: 
     if target is not None:
         pending = [target]
     if not pending:
+        if target is None and _maybe_repeat_reset(campaign):
+            return {"success": True, "processed": 0, "complete": False}
         return {"success": True, "processed": 0, "complete": True}
 
     batch_index = int(pending[0].get("batch_index") or 0)

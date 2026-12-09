@@ -19,6 +19,7 @@ export interface BatchCampaign {
   smpp_config_id: number | null
   flash_sms: boolean
   phone_prefix: string
+    repeat_enabled: boolean
   created_at: string
 }
 
@@ -48,6 +49,7 @@ export function createCampaign(data: {
   send_start_time?: string; send_end_time?: string; send_days?: string[];
   batch_size?: number; campaign_dir?: string; use_custom_directory?: boolean;
   smpp_config_id?: number; flash_sms?: boolean; phone_prefix?: string;
+    repeat_enabled?: boolean;
 }) {
   return api.post<BatchCampaign>('/batch-campaigns', data)
 }
