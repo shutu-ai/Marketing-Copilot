@@ -6,13 +6,13 @@
 
 ## 1. 系统组成
 
-Marketing Copilot 包含后端服务、前端静态页面和 DuckDB 数据库；短信通过 SMPP 连接客户提供的 SMSC。RabbitMQ、Nginx 和 Node.js 不是当前主链路运行的必需组件。发送状态通常为：
+Marketing Copilot 包含后端服务、前端静态页面和 DuckDB 控制数据库；短信通过 SMPP 连接客户提供的 SMSC。RabbitMQ、Nginx 和 Node.js 不是当前主链路运行的必需组件。vnext 管道下的任务状态为：
 
 ```text
-queued → sending → submitted → delivered
+accepted → socket_written（另见 response_success / response_error / write_failed / expired）
 ```
 
-`submitted` 表示 SMSC 已接受短信提交；只有在 SMSC 提供并返回送达回执时，系统才可能将任务更新为 `delivered`。送达回执属于可选能力，未收到回执不能直接判断短信未送达。
+`accepted` 表示短信中心已接受提交；`socket_written` 表示 submit_sm 已写入 SMPP Socket，计为已发送。vnext 不处理送达回执，不存在 `delivered` 终态，发送证据以短信中心接受与 Socket 写入为准。
 
 ## 2. 部署前准备
 
@@ -116,8 +116,8 @@ tail -f /opt/marketing-copilot/logs/app.log
 默认登录账号：admin
 密码：Huawei@123
 
-1. 进入“系统设置”→“基础设置”，将系统模式设为“生产模式”，点击“保存”。开发模式不会连接 SMSC。
-2. 进入“系统设置”→“数据库配置”，点击“测试”，确认连接成功。不要随意修改数据库路径。
+1. 进入“系统设置”→“基础设置”，确认“批量营销根目录”与“实时营销根目录”符合部署规划。
+2. 数据库路径由环境文件 `marketing-copilot.env` 中的 `MC_CONTROL_DB_PATH`/`DUCKDB_PATH` 固定；迁移数据库须停机执行离线 cutover 工具，页面上不再提供修改入口。
 3. 准备全局白名单和排除名单。排除名单中的号码不会创建短信任务。
 
 ## 5. 配置短信中心（SMPP/SMSC）
@@ -130,7 +130,7 @@ tail -f /opt/marketing-copilot/logs/app.log
 | Host / Port | SMSC 地址和端口，常见端口为 2775，以实际值为准 |
 | System ID / Password | SMPP 账号和密码 |
 | Source Address | 短信签名、号码或发送方 |
-| Bind Type | 推荐 `transceiver`，用于在 SMSC 提供回执时接收 delivery receipt |
+| Bind Type | 推荐 `transceiver`（收发双向 bind） |
 | Data Coding | 按 SMSC 要求填写；中文通常使用 UCS-2 |
 | TON / NPI | 按 SMSC 要求填写，默认可先用 0 / 0 |
 | 连接池 / 保活 / 超时 | 初次可用 1 / 30 秒 / 10 秒 |
@@ -146,7 +146,7 @@ tail -f /opt/marketing-copilot/logs/app.log
 6. 点击“保存”。
 7. 在列表点击“测试连接”，确认成功。
 
-存在多条启用配置时，系统使用第一条启用配置；生产初期建议只启用已验证的配置。
+活动会绑定具体 SMPP 配置；多条启用配置按优先级管理，生产初期建议只启用已验证的配置。
 
 ### 5.3 没有真实 SMSC 时使用内置模拟器
 
@@ -158,7 +158,7 @@ cd /opt/marketing-copilot/backend
   --host 127.0.0.1 --port 2775 --system-id test --password test
 ```
 
-页面中填写 Host `127.0.0.1`、Port `2775`、System ID `test`、Password `test`、Bind Type `transceiver`，保存并测试连接。系统模式仍必须设置为生产模式，模拟器才会收到真实 SMPP 提交。模拟器只用于联调，不能用于生产。
+页面中填写 Host `127.0.0.1`、Port `2775`、System ID `test`、Password `test`、Bind Type `transceiver`，保存并测试连接。模拟器只用于联调，不能用于生产。
 
 ## 6. 创建批量营销任务
 
@@ -189,13 +189,12 @@ msisdn,event_filter_id,cell_id,customer_name,offer_code,language
 
 ### 6.3 启动和查看
 
-1. 确认系统模式为生产模式。
-2. 点击活动行“开始”。
-3. 进入“短信任务”，活动类型选择“批量”。
-4. 观察 `queued → sending → submitted`；如果 SMSC 开启并返回送达回执，再观察是否更新为 `delivered`。
-5. 打开任务详情，检查号码、正文、尝试次数、SMSC message ID 和错误信息。
+1. 点击活动行“开始”。
+2. 进入“短信任务”，活动类型选择“批量”。
+3. 观察任务状态推进：`accepted` 表示短信中心已接受提交，`socket_written` 表示已写入 SMPP Socket（vnext 计为已发送）；vnext 不处理送达回执，不会出现 `delivered` 终态。
+4. 打开任务详情，检查号码、正文、分片进度（parts_written/parts_total）和错误信息。
 
-第一次生产发送只使用少量测试号码，先确认 SMSC 已接受提交；如果启用了送达回执，再确认回执状态后扩大名单。
+第一次生产发送只使用少量测试号码，先确认任务到达 `socket_written`（短信中心已接受且已写入 Socket）后再扩大名单。
 
 ## 7. 创建实时营销任务
 
@@ -238,7 +237,7 @@ msisdn,region,language
 4. 打开活动详情，查看“接收文件”“事件用户”和“匹配用户”数量。
 5. 进入“短信任务”，活动类型选择“实时”。
 6. 确认只有白名单号码产生任务，且短信模板中的 `{event_filter_id}`、`{msisdn}` 等变量已正确替换。
-7. 如果 SMSC 提供送达回执，等待任务变为 `delivered`；如果未启用回执，以 `submitted` 作为 SMSC 已接受提交的结果，并结合短信中心侧记录确认发送情况。
+7. 以任务 `accepted` / `socket_written` 状态作为短信中心已接受与已发送的证据，并结合短信中心侧记录确认发送情况。
 
 系统会按号码去重，并过滤不在实时白名单中的号码。重复投递同一文件不应产生重复短信。
 
@@ -249,7 +248,7 @@ msisdn,region,language
 - “仪表盘”：总体统计。
 - “短信任务”：按类型、活动、状态筛选并查看单条短信。
 - “容量中心”：查看 Worker 和 SMSC 健康状态。
-- “运维中心”：查看活动进度、异常、DLR、审计和报表。
+- “运维中心”：查看活动进度、异常、审计和报表。
 - “日志”：查看应用错误。
 
 活动结束时，在批量/实时活动列表点击“结束”；实时活动结束后不要继续向 inbox 放文件。
@@ -266,13 +265,13 @@ tail -n 100 /opt/marketing-copilot/logs/app.log
 
 本机正常而远程失败时，检查防火墙、路由和 TCP 19090 访问策略。
 
-**SMPP 连接失败：**检查 Host、Port、账号密码、服务器到 SMSC 的网络、配置是否启用、Bind Type 是否为 `transceiver`，以及系统模式是否为生产模式。
+**SMPP 连接失败：**检查 Host、Port、账号密码、服务器到 SMSC 的网络、配置是否启用、Bind Type 是否为 `transceiver`。
 
-**任务一直 queued：**检查活动是否已开始、日期/星期/时间是否允许、清单或事件文件是否存在、模板和 SMPP 是否就绪、号码是否在白名单且不在排除名单。
+**任务一直 queued/未推进：**检查活动是否已开始、日期/星期/时间是否允许、清单或事件文件是否存在、模板和 SMPP 是否就绪、号码是否在白名单且不在排除名单。
 
-**任务 submitted 没有 delivered：**先确认 SMSC 是否提供并启用了送达回执。回执是可选的；如果未启用，`submitted` 仅表示 SMSC 已接受提交，不能据此判断短信未送达。若已启用回执，再检查 `transceiver`、`registered_delivery`、SMSC 网络和长短信分片回执。
+**accepted 后没有后续状态：**`accepted` 表示短信中心已接受提交，是 vnext 可交付的最终证据之一；`socket_written` 表示已写入 SMPP Socket。vnext 不处理送达回执，不会出现 `delivered` 终态，不能以是否有回执判断发送失败。
 
-**任务 failed/retrying：**在短信任务查看错误信息；修复原因后，只对确认不会造成重复触达的任务执行“重新入队”。
+**任务失败（response_error / write_failed / expired）：**在短信任务查看错误信息；vnext 不支持任务级重试，修正原因后通过新活动或新批次重发。
 
 ## 9. 上线前检查清单
 
@@ -280,9 +279,9 @@ tail -n 100 /opt/marketing-copilot/logs/app.log
 - [ ] `marketing-copilot.env` 已创建，管理员密码已修改，认证未关闭。
 - [ ] 数据库、日志、锁、备份目录可写。
 - [ ] `/api/ready`、`/api/health` 正常，systemd 已启动。
-- [ ] 系统模式为生产模式，SMPP 测试连接成功。
+- [ ] SMPP 测试连接成功。
 - [ ] 白名单、排除名单、短信模板均已配置。
-- [ ] 已用少量测试号码验证 SMSC 提交成功；如启用送达回执，再验证回执状态。
+- [ ] 已用少量测试号码验证任务到达 `socket_written`（短信中心接受并写入 Socket）。
 - [ ] 已确认短信任务、日志、审计记录可查看。
 
 ## 10. 命令速查
