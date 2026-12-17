@@ -12,7 +12,7 @@
     <el-row :gutter="16" class="summary">
       <el-col :span="8"><el-card><el-statistic :title="$t(isVnext ? 'capacity.workerProcesses' : 'legacy.x6a5cb947')" :value="status.workers?.running || 0"><template #suffix>/ {{ status.workers?.configured || 0 }}</template></el-statistic></el-card></el-col>
       <el-col :span="8"><el-card><el-statistic :title="$t(isVnext ? 'capacity.connectedBinds' : 'legacy.xf66a3536')" :value="isVnext ? connectedBinds : (status.smpp?.enabled_configs || 0)" /></el-card></el-col>
-      <el-col :span="8"><el-card><el-statistic :title="$t(isVnext ? 'capacity.effectiveTps' : 'legacy.xfea90f61')" :value="isVnext ? (stats.summary.effective_total_limit_tps || 0) : (status.smpp?.active_config_id || 0)" /></el-card></el-col>
+      <el-col :span="8"><el-card><el-statistic :title="$t(isVnext ? 'capacity.effectiveTps' : 'legacy.xfea90f61')" :value="isVnext ? (stats.summary.effective_total_limit_tps || 0) : (status.smpp?.active_config_id || 0)" :formatter="tpsFormatter" /></el-card></el-col>
     </el-row>
     <el-card shadow="never" :header="$t('legacy.xfcd3cef4')">
       <el-table :data="smppRows" stripe>
@@ -67,7 +67,7 @@
         <el-table-column :label="$t('capacity.smscAccepted1m')" min-width="130"><template #default="{ row }">{{ row.submit_sm_resp_success_1m || 0 }}</template></el-table-column>
         <el-table-column :label="$t('capacity.smscRejected1m')" min-width="130"><template #default="{ row }">{{ row.submit_sm_resp_failed_1m || 0 }}</template></el-table-column>
         <el-table-column :label="$t('capacity.unknown')" width="110"><template #default="{ row }">{{ row.unknown_parts_1m || 0 }}</template></el-table-column>
-        <el-table-column :label="$t('capacity.limit')" width="150"><template #default="{ row }">{{ row.effective_total_limit_tps || 0 }} TPS</template></el-table-column>
+        <el-table-column :label="$t('capacity.limit')" width="150"><template #default="{ row }">{{ tpsFormatter(row.effective_total_limit_tps) }}</template></el-table-column>
         <el-table-column :label="$t('legacy.xa2b83df0')" min-width="150">
           <template #default="{ row }">{{ errorText(row) }}</template>
         </el-table-column>
@@ -126,6 +126,16 @@ const smppRows = computed(() => isVnext.value ? (stats.value.items || []) : (sta
 const connectedBinds = computed(() => smppRows.value.reduce((total:number, row:any) => total + (row.connected_count || (row.connections || []).filter((item:any) => item.connected).length || 0), 0))
 const metricRows = computed(() => [...(status.value.metrics?.gauges || []), ...(status.value.metrics?.counters || [])].map((m:any) => ({ ...m, labels: Object.entries(m.labels || {}).map(([k,v]) => `${k}=${v}`).join(', ') || '—' })))
 function pct(value:number|undefined){return value == null ? '—' : `${(value * 100).toFixed(1)}%`}
+// 0 means "no rate configured" (the transport skips credit acquisition at
+// tps<=0), so render it as unlimited instead of a misleading 0 TPS. The
+// summary card reuses this formatter, but its legacy branch shows a config
+// id, so leave that branch untouched.
+function tpsFormatter(value:number|string){
+  if(!isVnext.value)return String(value)
+  const num=Number(value)
+  if(!Number.isFinite(num)||num<=0)return i18n.global.t('capacity.noRateLimit')
+  return `${num} TPS`
+}
 function statusOf(row:any): { type: 'success'|'danger'|'info'|'warning'; label: string } {
   if (row.enabled === 0) return { type: 'info', label: i18n.global.t('legacy.x69b0f684') }
   if (row.healthy) return { type: 'success', label: i18n.global.t('legacy.xfbc026c9') }

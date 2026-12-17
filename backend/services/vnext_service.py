@@ -1261,11 +1261,23 @@ def smpp_stats(status_value: dict | None = None) -> dict:
             runtime_value = runtime()
         route_rows = []
         for config in runtime_value.route_configs.values():
+            # Mirror the status() route decoration: VNext accounts capacity
+            # per physical bind, so the total limit is per-bind TPS x pool
+            # size.  The raw in-memory route configs carry only the per-bind
+            # rate, and leaving the total key absent rendered as 0 TPS.
+            tps = float(config.get("tps") or 0.0)
+            pool = max(1, int(config.get("pool_size") or 1))
             route_rows.append({
                 key: config.get(key) for key in (
                     "route_id", "name", "host", "port", "pool_size", "window_size",
                     "tps", "tps_scope", "priority", "effective_total_limit_tps",
                 )
+            } | {
+                "effective_total_limit_tps": (
+                    tps * pool
+                    if str(config.get("tps_scope") or "per_bind") == "per_bind"
+                    else tps
+                ),
             })
     aggregates: dict[int, dict] = {}
     for route in route_rows:
