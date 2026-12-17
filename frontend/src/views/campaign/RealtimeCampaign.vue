@@ -16,13 +16,46 @@
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="name" :label="$t('campaign.name')" min-width="140" />
         <el-table-column :label="$t('campaign.receivedFiles')" width="100">
-          <template #default="{ row }">{{ rtStats[row.id]?.file_count ?? 0 }}</template>
+          <template #header>
+            <div class="rt-stat-header">
+              <span>{{ $t('campaign.receivedFiles') }}</span>
+              <span class="rt-stat-header-hint">{{ $t('campaign.today') }}/{{ $t('campaign.cumulative') }}</span>
+            </div>
+          </template>
+          <template #default="{ row }">
+            <div class="rt-stat-cell">
+              <div class="rt-stat-today">{{ rtStats[row.id]?.today_file_count ?? 0 }}</div>
+              <div class="rt-stat-total">{{ rtStats[row.id]?.file_count ?? 0 }}</div>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column :label="$t('campaign.matchedUsers')" width="100">
-          <template #default="{ row }">{{ rtStats[row.id]?.total_matched ?? 0 }}</template>
+          <template #header>
+            <div class="rt-stat-header">
+              <span>{{ $t('campaign.matchedUsers') }}</span>
+              <span class="rt-stat-header-hint">{{ $t('campaign.today') }}/{{ $t('campaign.cumulative') }}</span>
+            </div>
+          </template>
+          <template #default="{ row }">
+            <div class="rt-stat-cell">
+              <div class="rt-stat-today">{{ rtStats[row.id]?.today_matched ?? 0 }}</div>
+              <div class="rt-stat-total">{{ rtStats[row.id]?.total_matched ?? 0 }}</div>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column :label="$t('campaign.eventUsers')" width="100">
-          <template #default="{ row }">{{ rtStats[row.id]?.total_msisdn_sum ?? 0 }}</template>
+          <template #header>
+            <div class="rt-stat-header">
+              <span>{{ $t('campaign.eventUsers') }}</span>
+              <span class="rt-stat-header-hint">{{ $t('campaign.today') }}/{{ $t('campaign.cumulative') }}</span>
+            </div>
+          </template>
+          <template #default="{ row }">
+            <div class="rt-stat-cell">
+              <div class="rt-stat-today">{{ rtStats[row.id]?.today_msisdn_sum ?? 0 }}</div>
+              <div class="rt-stat-total">{{ rtStats[row.id]?.total_msisdn_sum ?? 0 }}</div>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column prop="start_time" :label="$t('campaign.startTime')" width="170" />
         <el-table-column prop="end_time" :label="$t('campaign.endTime')" width="170" />
@@ -433,7 +466,14 @@ const campaigns = ref<Campaign[]>([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(50)
-const rtStats = reactive<Record<number, { file_count: number; total_msisdn_sum: number; total_matched: number }>>({})
+const rtStats = reactive<Record<number, {
+  file_count: number
+  total_msisdn_sum: number
+  total_matched: number
+  today_file_count: number
+  today_msisdn_sum: number
+  today_matched: number
+}>>({})
 const loading = ref(false)
 const testingSftp = ref(false)
 const hasStoredSftpPassword = ref(false)
@@ -882,6 +922,25 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.rt-stat-header {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.rt-stat-header-hint {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--mc-text-tertiary);
+}
+.rt-stat-cell {
+  line-height: 1.4;
+}
+.rt-stat-today {
+  color: var(--mc-text-secondary);
+}
+.rt-stat-total {
+  font-weight: 600;
+}
 .page-header {
   display: flex;
   align-items: center;
