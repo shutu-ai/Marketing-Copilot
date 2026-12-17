@@ -131,6 +131,7 @@
                 <el-option :label="$t('smpp.deliveryReceiptOptional')" value="optional" />
                 <el-option :label="$t('smpp.deliveryReceiptDisabled')" value="disabled" />
               </el-select>
+              <div class="form-tip">{{ $t('smpp.deliveryReceiptModeTip') }}</div>
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -311,6 +312,12 @@ async function testConfig(row: SmppConfig) {
 </script>
 
 <style scoped>
+.form-tip {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--mc-text-tertiary);
+  margin-top: 2px;
+}
 .page-header {
   display: flex;
   align-items: center;

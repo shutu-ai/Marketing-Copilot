@@ -312,6 +312,7 @@ export default {
     enquireInterval: '心跳间隔(秒)',
     timeout: '超时(秒)',
     deliveryReceiptMode: 'DLR策略',
+    deliveryReceiptModeTip: '仅控制 submit_sm 是否向短信中心请求回执标志；vnext 不处理回执，发送证据以短信中心接受为准',
     deliveryReceiptRequired: '必须等待回执',
     deliveryReceiptOptional: '回执可选',
     deliveryReceiptDisabled: '不请求回执',

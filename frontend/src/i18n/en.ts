@@ -307,6 +307,7 @@ export default {
     enquireInterval: 'Enquire Interval (s)',
     timeout: 'Timeout (s)',
     deliveryReceiptMode: 'DLR mode',
+    deliveryReceiptModeTip: 'Only sets the registered_delivery flag on submit_sm; vnext does not process receipts — send evidence is SMSC acceptance',
     deliveryReceiptRequired: 'Require delivery receipt',
     deliveryReceiptOptional: 'Delivery receipt optional',
     deliveryReceiptDisabled: 'Do not request delivery receipt',

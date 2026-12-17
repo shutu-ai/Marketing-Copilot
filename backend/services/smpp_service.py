@@ -489,17 +489,10 @@ async def test_connection(data: dict) -> dict:
             "timeout": config.get("timeout") or data.get("timeout", 10),
         }
     try:
-        result = await asyncio.to_thread(_run_smpp_bind_test, data)
-        if result.get("success") and config_id:
-            from services.smpp_gateway import gateway
-            try:
-                await asyncio.to_thread(gateway.recover, int(config_id))
-            except Exception as exc:
-                logger.exception("SMPP test succeeded but live gateway recovery failed")
-                result["gateway_recovery"] = {"success": False, "message": str(exc)}
-            else:
-                result["gateway_recovery"] = {"success": True}
-        return result
+        # A pure SMSC bind probe.  The VNext pipeline applies route configs
+        # through its own control channel (apply_route_configs); no legacy
+        # gateway recovery belongs in this request.
+        return await asyncio.to_thread(_run_smpp_bind_test, data)
     except Exception as exc:
         logger.exception("SMPP connection test failed")
         return {"success": False, "message": str(exc)}
