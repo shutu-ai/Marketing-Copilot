@@ -129,19 +129,10 @@
         <CapacityCenter v-if="activeTab === 'capacity'" embedded />
       </el-tab-pane>
 
-      <el-tab-pane :label="$t('legacy.xd2eca24b')" name="dlr">
-        <el-table :data="dlrRows" stripe>
-          <el-table-column prop="code" :label="$t('legacy.x83f63f73')" width="160" />
-          <el-table-column prop="label" :label="$t('legacy.xb91b84f1')" />
-          <el-table-column prop="status" :label="$t('legacy.xbc7e74f7')" width="130" />
-          <el-table-column prop="retryable" :label="$t('legacy.x0965d120')" width="100"><template #default="{ row }">{{ row.retryable ? i18n.global.t('common.yes') : i18n.global.t('common.no') }}</template></el-table-column>
-        </el-table>
-      </el-tab-pane>
-
       <el-tab-pane v-if="isAdmin" :label="$t('legacy.xa4231334')" name="audits">
         <div class="toolbar">
           <el-input v-model="auditAction" :placeholder="$t('legacy.x1d85b707')" clearable style="width:220px" @change="handleAuditFilter" />
-          <el-button v-for="report in reports.filter(item => (item.value !== 'audits' || isAdmin) && (!isVnext || !['tasks', 'failures'].includes(item.value)))" :key="report.value" @click="download(report.value)">{{ $t('legacy.x55405ea6') }}{{ report.label }}</el-button>
+          <el-button v-for="report in reports.filter(item => (item.value !== 'audits' || isAdmin) && (!isVnext || item.value !== 'failures'))" :key="report.value" @click="download(report.value)">{{ $t('legacy.x55405ea6') }}{{ report.label }}</el-button>
         </div>
         <el-table v-loading="loading" :data="audits">
           <el-table-column prop="created_at" :label="$t('logViewer.time')" width="180" />
@@ -202,7 +193,7 @@ function remainingText(row: any): string {
   if (days <= 1) return i18n.global.t('campaign.dueToday')
   return i18n.global.t('campaign.daysRemaining', { n: days })
 }
-const validTabs = ['progress', 'sms-tasks', 'failures', 'exceptions', 'capacity', 'dlr', 'audits']
+const validTabs = ['progress', 'sms-tasks', 'failures', 'exceptions', 'capacity', 'audits']
 const activeTab = ref(validTabs.includes(String(route.query.tab)) ? String(route.query.tab) : 'progress')
 const showGlobalRefresh = computed(() => !['sms-tasks', 'capacity'].includes(activeTab.value))
 const loading = ref(false)
@@ -225,7 +216,6 @@ const exceptionPage = ref(1)
 const exceptionPageSize = ref(50)
 const exceptionTotal = ref(0)
 const health = ref<any[]>([])
-const dlrRows = ref<any[]>([])
 const audits = ref<any[]>([])
 const auditPage = ref(1)
 const auditPageSize = ref(50)
@@ -267,7 +257,6 @@ const loadExceptions = () => withLoading(async () => {
   exceptionTotal.value = events.data.total ?? exceptions.value.length
   health.value = checks.data
 })
-const loadDlr = () => withLoading(async () => { const data = (await ops.getDlrCodes()).data; dlrRows.value = Object.entries(data).map(([code, value]: any) => ({ code, ...value })) })
 const loadAudits = () => withLoading(async () => {
   const res = await ops.getAuditLogs(auditPage.value, auditPageSize.value, auditAction.value)
   audits.value = res.data.items || []
@@ -282,7 +271,7 @@ function changeAuditPage(page: number) { auditPage.value = page; void loadAudits
 function handleAuditFilter() { auditPage.value = 1; void loadAudits() }
 
 function refreshActive() {
-  const loaders: Record<string, () => Promise<void>> = { progress: loadProgress, failures: loadFailures, exceptions: loadExceptions, dlr: loadDlr, audits: loadAudits }
+  const loaders: Record<string, () => Promise<void>> = { progress: loadProgress, failures: loadFailures, exceptions: loadExceptions, audits: loadAudits }
   return loaders[activeTab.value]?.()
 }
 function changeTab() {
