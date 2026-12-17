@@ -82,17 +82,6 @@
         <SmppConfig embedded />
       </el-tab-pane>
 
-      <el-tab-pane v-if="canSee.database" :label="$t('settings.databaseTab')" name="database" lazy>
-        <el-alert
-          :title="$t('settings.databaseWarning')"
-          type="warning"
-          show-icon
-          :closable="false"
-          class="database-warning"
-        />
-        <DbConfig embedded />
-      </el-tab-pane>
-
       <el-tab-pane v-if="canSee.logs" :label="$t('settings.logTab')" name="logs" lazy>
         <LogViewer embedded />
       </el-tab-pane>
@@ -115,7 +104,6 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { getSettings, updateSetting } from '@/api/settings'
 import SmppConfig from '@/views/smpp/SmppConfig.vue'
-import DbConfig from '@/views/dbConfig/DbConfig.vue'
 import LogViewer from '@/views/logs/LogViewer.vue'
 import SystemUpdate from '@/views/update/SystemUpdate.vue'
 import UserManagement from '@/views/users/UserManagement.vue'
@@ -125,7 +113,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const validTabs = ['basic', 'smpp', 'database', 'logs', 'update', 'users'] as const
+const validTabs = ['basic', 'smpp', 'logs', 'update', 'users'] as const
 
 type SettingsTab = typeof validTabs[number]
 
@@ -151,7 +139,6 @@ const canSee = computed(() => {
   return {
     basic: role === 'admin',
     smpp: role === 'admin',
-    database: role === 'admin',
     logs: true,
     update: role === 'admin',
     users: role === 'admin',
@@ -282,9 +269,6 @@ async function handleSave() {
   font-size: 12px;
   color: var(--mc-text-tertiary);
   margin-top: 4px;
-}
-.database-warning {
-  margin-bottom: 16px;
 }
 .log-level-row {
   display: flex;
