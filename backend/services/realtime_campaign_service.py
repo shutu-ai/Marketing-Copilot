@@ -26,7 +26,6 @@ from services import (operations_service, campaign_name_service, ingestion_job_s
                       backpressure_service, realtime_whitelist_service, realtime_ingestion_state)
 
 logger = logging.getLogger(__name__)
-detail_logger = logging.getLogger("mc.detail")
 
 CHUNK_SIZE = 5000  # fallback; the effective value is read from app settings
 MAX_PENDING_FILES_PER_CAMPAIGN = max(1, int(os.environ.get("MC_REALTIME_MAX_PENDING_FILES_PER_CAMPAIGN", "100")))

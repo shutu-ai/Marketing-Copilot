@@ -42,24 +42,24 @@
               <el-input-number v-model="form.realtime_output_retention_days" :min="1" :precision="0" controls-position="right" />
               <div class="form-tip">{{ $t('settings.realtimeOutputRetentionDaysTip') }}</div>
             </el-form-item>
-            <el-form-item label="Realtime match chunk size">
+            <el-form-item :label="$t('settings.realtimeMatchChunkSize')">
               <el-input-number v-model="form.realtime_match_chunk_size" :min="500" :max="100000" :precision="0" controls-position="right" />
-              <div class="form-tip">Rows processed per input chunk.</div>
+              <div class="form-tip">{{ $t('settings.realtimeMatchChunkSizeTip') }}</div>
             </el-form-item>
-            <el-form-item label="Whitelist build memory">
+            <el-form-item :label="$t('settings.whitelistBuildMemory')">
               <el-input v-model="form.realtime_whitelist_build_memory_limit" placeholder="4GB" />
             </el-form-item>
-            <el-form-item label="Whitelist build threads">
+            <el-form-item :label="$t('settings.whitelistBuildThreads')">
               <el-input-number v-model="form.realtime_whitelist_build_threads" :min="1" :max="16" :precision="0" controls-position="right" />
             </el-form-item>
-            <el-form-item label="Whitelist build timeout (seconds)">
+            <el-form-item :label="$t('settings.whitelistBuildTimeout')">
               <el-input-number v-model="form.realtime_index_build_timeout" :min="0" :max="86400" :precision="0" controls-position="right" />
             </el-form-item>
-            <el-form-item label="Whitelist upload timeout (seconds)">
+            <el-form-item :label="$t('settings.whitelistUploadTimeout')">
               <el-input-number v-model="form.realtime_whitelist_upload_timeout" :min="1" :max="86400" :precision="0" controls-position="right" />
-              <div class="form-tip">Client request timeout for uploading the whitelist; index build timeout is configured separately.</div>
+              <div class="form-tip">{{ $t('settings.whitelistUploadTimeoutTip') }}</div>
             </el-form-item>
-            <el-form-item label="Whitelist retention (days)">
+            <el-form-item :label="$t('settings.whitelistRetentionDays')">
               <el-input-number v-model="form.realtime_whitelist_retention_days" :min="1" :max="3650" :precision="0" controls-position="right" />
             </el-form-item>
             <el-form-item :label="$t('settings.detailLogging')">
