@@ -27,6 +27,14 @@ def _campaign_service(campaign_type: str):
     raise ValueError("campaign_type must be batch or realtime")
 
 
+def _vnext_active() -> bool:
+    try:
+        from services import vnext_service
+        return bool(vnext_service.is_active())
+    except (AttributeError, ImportError, OSError, RuntimeError):
+        return False
+
+
 def campaign_action(campaign_type: str, campaign_id: int, action: str, automatic: bool = False) -> dict:
     service, update_model = _campaign_service(campaign_type)
     campaign = service.get_one(campaign_id)
@@ -141,13 +149,32 @@ def campaign_progress(campaign_type: str, campaign_id: int) -> dict:
     task_terminal = sum(task_counts.get(s, 0) for s in (
         "delivered", "accepted", "failed", "expired", "cancelled", "archived"
     ))
-    return {
+    result = {
         "campaign_type": campaign_type, "campaign_id": campaign_id,
         "name": campaign.get("name", ""), "status": campaign.get("status", ""),
+        "start_time": campaign.get("start_time", ""),
+        "end_time": campaign.get("end_time", ""),
         "tasks": {"total": task_total, "finished": task_terminal, "percent": round(task_terminal * 100 / task_total, 1) if task_total else 0, "by_status": task_counts},
         "files": {"total": int(files["total"] or 0), "finished": int(files["finished"] or 0), "rows": int(files["row_count"] or 0), "created_tasks": int(files["task_count"] or 0)},
         "batches": batches,
     }
+    if _vnext_active():
+        # Legacy ``tasks``/``batches`` counters stay zero under VNext (the
+        # send path does not use the legacy state machine), so expose the
+        # VNext send evidence and the campaign window instead for the UI.
+        result["pipeline"] = "vnext"
+        try:
+            from services import vnext_service
+            stats = vnext_service.campaign_stats(campaign_type, campaign_id)
+            result["sent"] = {
+                "total": int(stats.get("sent_count") or 0),
+                "today": int(stats.get("today_sent_users") or 0),
+            }
+        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+            result["sent"] = {"total": 0, "today": 0}
+    else:
+        result["pipeline"] = "legacy"
+    return result
 
 
 def all_campaign_progress() -> list:
@@ -176,7 +203,12 @@ def list_campaign_progress(page: int = 1, page_size: int = 50) -> dict:
 
     total, rows = read_transaction(read, operation="operations.campaign_progress.list")
     items = [campaign_progress(row["campaign_type"], row["campaign_id"]) for row in rows]
-    return {"total": total, "page": page, "page_size": page_size, "items": items}
+    return {
+        "total": total, "page": page, "page_size": page_size, "items": items,
+        # Page-level pipeline signal so the UI can adapt columns even when the
+        # campaign list is empty and per-row fields are absent.
+        "pipeline": "vnext" if _vnext_active() else "legacy",
+    }
 
 
 def bulk_failed_tasks(action: str, task_ids=None, campaign_type: str = "", campaign_id: int = 0) -> dict:

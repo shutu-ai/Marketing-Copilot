@@ -11,11 +11,24 @@
           <el-table-column prop="campaign_type" :label="$t('legacy.x226b0912')" width="90" />
           <el-table-column prop="name" :label="$t('legacy.x36c6f572')" min-width="180" />
           <el-table-column prop="status" :label="$t('common.status')" width="110"><template #default="{ row }"><StatusTag :status="row.status" /></template></el-table-column>
-          <el-table-column :label="$t('legacy.x7baf4795')" min-width="220">
-            <template #default="{ row }"><el-progress :percentage="row.tasks.percent" /><small>{{ row.tasks.finished }}/{{ row.tasks.total }}</small></template>
+          <el-table-column min-width="220">
+            <template #header>{{ isVnext ? $t('campaign.sentTimeProgress') : $t('legacy.x7baf4795') }}</template>
+            <template #default="{ row }">
+              <div v-if="isVnext" class="op-progress-cell">
+                <div class="op-progress-bar">
+                  <el-progress :percentage="windowPercent(row) ?? 0" :show-text="false" :stroke-width="8" />
+                  <small>{{ Math.round(windowPercent(row) ?? 0) }}% · {{ remainingText(row) }}</small>
+                </div>
+                <div class="op-sent-today">{{ $t('campaign.today') }} {{ row.sent?.today ?? 0 }}</div>
+                <div class="op-sent-total">{{ $t('campaign.cumulative') }} {{ row.sent?.total ?? 0 }}</div>
+              </div>
+              <template v-else>
+                <el-progress :percentage="row.tasks.percent" /><small>{{ row.tasks.finished }}/{{ row.tasks.total }}</small>
+              </template>
+            </template>
           </el-table-column>
           <el-table-column :label="$t('legacy.x2a0c4740')" width="120"><template #default="{ row }">{{ row.files.finished }}/{{ row.files.total }}</template></el-table-column>
-          <el-table-column :label="$t('legacy.xe683517f')" width="120"><template #default="{ row }">{{ row.batches ? `${row.batches.finished}/${row.batches.total}` : '—' }}</template></el-table-column>
+          <el-table-column v-if="!isVnext" :label="$t('legacy.xe683517f')" width="120"><template #default="{ row }">{{ row.batches ? `${row.batches.finished}/${row.batches.total}` : '—' }}</template></el-table-column>
           <el-table-column :label="$t('common.action')" width="270" fixed="right">
             <template #default="{ row }">
               <template v-if="canOperate">
@@ -173,11 +186,29 @@ const router = useRouter()
 const authStore = useAuthStore()
 const canOperate = computed(() => ['admin', 'marketing'].includes(authStore.role))
 const isAdmin = computed(() => authStore.role === 'admin')
+const isVnext = computed(() => progressPipeline.value === 'vnext')
+function windowPercent(row: any): number | null {
+  const start = Date.parse(String(row.start_time || '').replace(' ', 'T'))
+  const end = Date.parse(String(row.end_time || '').replace(' ', 'T'))
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+  const now = Date.now()
+  return Math.min(100, Math.max(0, ((now - start) / (end - start)) * 100))
+}
+function remainingText(row: any): string {
+  const end = Date.parse(String(row.end_time || '').replace(' ', 'T'))
+  if (!Number.isFinite(end)) return '-'
+  const diff = end - Date.now()
+  if (diff <= 0) return i18n.global.t('campaign.windowExpired')
+  const days = Math.ceil(diff / 86400000)
+  if (days <= 1) return i18n.global.t('campaign.dueToday')
+  return i18n.global.t('campaign.daysRemaining', { n: days })
+}
 const validTabs = ['progress', 'sms-tasks', 'failures', 'exceptions', 'capacity', 'dlr', 'audits']
 const activeTab = ref(validTabs.includes(String(route.query.tab)) ? String(route.query.tab) : 'progress')
 const showGlobalRefresh = computed(() => !['sms-tasks', 'capacity'].includes(activeTab.value))
 const loading = ref(false)
 const progressRows = ref<any[]>([])
+const progressPipeline = ref('legacy')
 const progressPage = ref(1)
 const progressPageSize = ref(50)
 const progressTotal = ref(0)
@@ -210,6 +241,9 @@ const loadProgress = () => withLoading(async () => {
   const res = await ops.getOperationsProgress(progressPage.value, progressPageSize.value)
   progressRows.value = res.data.items || []
   progressTotal.value = res.data.total ?? progressRows.value.length
+  // Page-level pipeline from the backend; fall back to row fields for older backends.
+  progressPipeline.value = res.data.pipeline
+    || (progressRows.value.some((row: any) => row.pipeline === 'vnext') ? 'vnext' : 'legacy')
 })
 const loadFailures = () => withLoading(async () => {
   const [failed, archived] = await Promise.all([
@@ -283,5 +317,11 @@ onMounted(refreshActive)
 </script>
 
 <style scoped>
-.page-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}.page-header h2{margin:0}.page-header p{margin:6px 0 0;color:var(--mc-text-secondary)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}.health-grid{margin-bottom:14px}.health-grid .el-col{margin-bottom:10px}.timeline{margin-top:24px}.section-title{margin:24px 0 12px;color:var(--mc-text);font-size:16px}small{color:var(--mc-text-tertiary)}.operations-center :deep(.el-tabs__header){overflow:hidden}.operations-center :deep(.el-tabs__nav-wrap){overflow-x:auto;scrollbar-width:none}.operations-center :deep(.el-tabs__nav-wrap::-webkit-scrollbar){display:none}.operations-center :deep(.el-tabs__content){padding-top:10px}.pagination{justify-content:flex-end;padding:12px 0}@media(max-width:767px){.operations-center :deep(.el-tabs__item){padding:0 14px;white-space:nowrap}.page-header{flex-direction:column;gap:10px}}
+.page-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}.page-header h2{margin:0}.page-header p{margin:6px 0 0;color:var(--mc-text-secondary)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}.health-grid{margin-bottom:14px}.health-grid .el-col{margin-bottom:10px}.timeline{margin-top:24px}.section-title{margin:24px 0 12px;color:var(--mc-text);font-size:16px}small{color:var(--mc-text-tertiary)}.operations-center :deep(.el-tabs__header){overflow:hidden}.operations-center :deep(.el-tabs__nav-wrap){overflow-x:auto;scrollbar-width:none}.operations-center :deep(.el-tabs__nav-wrap::-webkit-scrollbar){display:none}.operations-center :deep(.el-tabs__content){padding-top:10px}.pagination{justify-content:flex-end;padding:12px 0}
+.op-progress-cell{line-height:1.5}
+.op-progress-bar{display:flex;align-items:center;gap:8px}
+.op-progress-bar .el-progress{flex:1}
+.op-progress-bar small{white-space:nowrap}
+.op-sent-today{color:var(--mc-text-secondary)}
+.op-sent-total{font-weight:600}@media(max-width:767px){.operations-center :deep(.el-tabs__item){padding:0 14px;white-space:nowrap}.page-header{flex-direction:column;gap:10px}}
 </style>
