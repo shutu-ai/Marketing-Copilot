@@ -303,7 +303,10 @@ def list_failure_archive(page: int = 1, page_size: int = 50,
     items = [dict(row) for row in rows[:page_size]]
     return {"total": total, "page": page, "page_size": page_size, "items": items,
             "next_cursor": items[-1]["id"] if has_more and items else None,
-            "has_more": has_more}
+            "has_more": has_more,
+            # Page-level pipeline signal: the failure archive is a legacy-only
+            # domain and the UI hides the whole tab under VNext.
+            "pipeline": "vnext" if _vnext_active() else "legacy"}
 
 
 def list_failed_tasks(page: int = 1, page_size: int = 50,
@@ -327,7 +330,9 @@ def list_failed_tasks(page: int = 1, page_size: int = 50,
     items = [dict(row) for row in rows[:page_size]]
     return {"total": total, "page": page, "page_size": page_size, "items": items,
             "next_cursor": items[-1]["id"] if has_more and items else None,
-            "has_more": has_more}
+            "has_more": has_more,
+            # Legacy-only domain (sms_tasks); the UI hides the tab under VNext.
+            "pipeline": "vnext" if _vnext_active() else "legacy"}
 
 
 def task_timeline(task_id: int) -> dict:

@@ -55,7 +55,7 @@
         <SmsTasks v-if="activeTab === 'sms-tasks'" embedded />
       </el-tab-pane>
 
-      <el-tab-pane :label="$t('legacy.x01bdebc2')" name="failures">
+      <el-tab-pane v-if="!isVnext" :label="$t('legacy.x01bdebc2')" name="failures">
         <div class="toolbar">
           <template v-if="canOperate">
             <el-button type="primary" :disabled="!selectedTasks.length" @click="bulkAction('retry')">{{ $t('legacy.xb2f87a97') }}</el-button>
@@ -141,7 +141,7 @@
       <el-tab-pane v-if="isAdmin" :label="$t('legacy.xa4231334')" name="audits">
         <div class="toolbar">
           <el-input v-model="auditAction" :placeholder="$t('legacy.x1d85b707')" clearable style="width:220px" @change="handleAuditFilter" />
-          <el-button v-for="report in reports.filter(item => item.value !== 'audits' || isAdmin)" :key="report.value" @click="download(report.value)">{{ $t('legacy.x55405ea6') }}{{ report.label }}</el-button>
+          <el-button v-for="report in reports.filter(item => (item.value !== 'audits' || isAdmin) && (!isVnext || !['tasks', 'failures'].includes(item.value)))" :key="report.value" @click="download(report.value)">{{ $t('legacy.x55405ea6') }}{{ report.label }}</el-button>
         </div>
         <el-table v-loading="loading" :data="audits">
           <el-table-column prop="created_at" :label="$t('logViewer.time')" width="180" />
@@ -253,6 +253,10 @@ const loadFailures = () => withLoading(async () => {
   failedTotal.value = failed.data.total ?? failedTasks.value.length
   archivedTasks.value = archived.data.items || []
   archiveTotal.value = archived.data.total ?? archivedTasks.value.length
+  // Failures/archive are legacy-only domains; refresh the page-level
+  // pipeline signal so a deep link straight to this tab still hides it
+  // under VNext (falling back to whatever a previous loader reported).
+  progressPipeline.value = failed.data.pipeline || archived.data.pipeline || progressPipeline.value
 })
 const loadExceptions = () => withLoading(async () => {
   const [events, checks] = await Promise.all([
@@ -309,6 +313,15 @@ watch(() => route.query.tab, value => {
   if (nextTab !== activeTab.value) {
     activeTab.value = nextTab
     if (!['sms-tasks', 'capacity'].includes(nextTab)) refreshActive()
+  }
+})
+// The failures tab only exists under the legacy pipeline; if a deep link
+// landed there while VNext is active, fall back to the progress tab.
+watch(progressPipeline, value => {
+  if (value === 'vnext' && activeTab.value === 'failures') {
+    activeTab.value = 'progress'
+    router.replace({ query: { ...route.query, tab: undefined } })
+    void loadProgress()
   }
 })
 onMounted(refreshActive)
