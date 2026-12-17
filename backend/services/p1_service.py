@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-from database import get_connection, get_database_file, read_transaction, write_transaction
+from database import get_connection, read_transaction, write_transaction
 from models.batch_campaign import BatchCampaignUpdate
 from models.realtime_campaign import RealtimeCampaignUpdate
 from services import batch_campaign_service, operations_service, realtime_campaign_service, sms_task_service
@@ -411,8 +411,6 @@ def configuration_health(record_events: bool = False) -> list:
     )
     checks.append({"code": "SMPP_ENABLED", "category": "smpp", "ok": bool(smpp), "severity": "error", "message": "No enabled SMPP configuration"})
     checks.append({"code": "TEMPLATE_ENABLED", "category": "template", "ok": bool(templates), "severity": "error", "message": "No enabled SMS template"})
-    db_path = get_database_file()
-    checks.append({"code": "DATABASE_PATH", "category": "database", "ok": db_path == ":memory:" or os.path.isdir(os.path.dirname(os.path.abspath(db_path))), "severity": "error", "message": "Database directory does not exist"})
     realtime_watch_dirs = read_transaction(
         lambda conn: [
             dict(row) for row in conn.execute(
@@ -436,6 +434,57 @@ def configuration_health(record_events: bool = False) -> list:
             if not check["ok"]:
                 operations_service.event(check["category"], check["code"], check["message"], check["severity"], check.get("context"))
     return checks
+
+
+_VNEXT_SEND_FAILURE_CODES = (
+    ("write_failed", "VNEXT_WRITE_FAILED", "error"),
+    ("response_error", "VNEXT_SMSC_REJECTED", "warning"),
+)
+_VNEXT_SEND_HEALTH_STATE: Optional[dict] = None
+
+
+def vnext_send_health() -> int:
+    """Record new VNext send-side failures as deduplicated system events.
+
+    The VNext send path keeps its failure evidence in worker counter
+    snapshots and logs only, so the operations exception table would never
+    see it.  This check diffs the in-memory worker counter snapshot against
+    the previous observation and appends one deduplicated event per failure
+    class when the counter advanced.  It reads no send-path state that is
+    not already maintained in memory, does not open DuckDB outside the
+    deduplicated event write, and never touches the send workers, so the
+    scheduling and sending hot paths are unaffected.  The first observation
+    after a process start only establishes the baseline (a restart must not
+    replay the whole day's failures as one event).
+    """
+    global _VNEXT_SEND_HEALTH_STATE
+    if not _vnext_active():
+        return 0
+    try:
+        from services import vnext_service
+        totals = vnext_service.send_failure_totals()
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        return 0
+    if not totals:
+        return 0
+    previous = _VNEXT_SEND_HEALTH_STATE
+    if previous is None:
+        _VNEXT_SEND_HEALTH_STATE = dict(totals)
+        return 0
+    recorded = 0
+    for field, code, severity in _VNEXT_SEND_FAILURE_CODES:
+        current = int(totals.get(field, 0))
+        delta = current - int(previous.get(field, 0))
+        _VNEXT_SEND_HEALTH_STATE[field] = current
+        if delta > 0:
+            operations_service.event(
+                "vnext_send", code,
+                f"New vnext send failures since last check: {delta} (day total: {current})",
+                severity=severity,
+                context={"delta": delta, "day_total": current},
+            )
+            recorded += 1
+    return recorded
 
 
 def list_audit_logs(page: int = 1, page_size: int = 100, action: str = "") -> dict:

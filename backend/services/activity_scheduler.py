@@ -216,6 +216,9 @@ def _run():
                     # VNext send path or restarting its workers.
                     _run_stage("task_archive_retention", task_archive_service.cleanup_archives)
                     _run_stage("vnext_retention_config", vnext_service.apply_retention_days)
+                    # In-memory snapshot diff only; appends a deduplicated
+                    # system event when send-failure counters advanced.
+                    _run_stage("vnext_send_health", p1_service.vnext_send_health)
                 else:
                     _run_stage("task_retention", sms_task_service.cleanup_task_retention)
                 _run_stage("campaign_auto_complete", p1_service.auto_complete_campaigns)

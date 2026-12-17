@@ -102,7 +102,6 @@
       </el-tab-pane>
 
       <el-tab-pane :label="$t('legacy.xf0868962')" name="exceptions">
-        <div class="toolbar"><el-button v-if="canOperate" type="primary" @click="runHealthCheck">{{ $t('legacy.x3b2222ed') }}</el-button></div>
         <el-row :gutter="12" class="health-grid">
           <el-col v-for="check in health" :key="check.code + check.message" :span="8">
             <el-alert :type="check.ok ? 'success' : check.severity" :title="check.code" :description="check.ok ? i18n.global.t('legacy.xfd6e80f1') : check.message" :closable="false" show-icon />
@@ -288,7 +287,6 @@ function changeTab() {
 }
 async function campaignAction(row: any, action: string) { await ElMessageBox.confirm(i18n.global.t('dynamic.confirmCampaignAction',{action,name:row.name}), i18n.global.t('legacy.x6811882f')); await ops.runCampaignAction(row.campaign_type, row.campaign_id, action); ElMessage.success(i18n.global.t('legacy.xc0204968')); await loadProgress() }
 async function bulkAction(action: 'retry' | 'archive') { await ops.bulkFailedTasks(action, selectedTasks.value.map(item => item.id)); ElMessage.success(i18n.global.t('dynamic.bulkProcessedTasks',{count:selectedTasks.value.length})); selectedTasks.value = []; await loadFailures() }
-async function runHealthCheck() { await ops.getConfigurationHealth(true); await loadExceptions(); ElMessage.success(i18n.global.t('legacy.xe8c924d5')) }
 async function resolve(id: number) { await ops.resolveException(id); await loadExceptions() }
 async function openTimeline(id: number) { timeline.value = (await ops.getTaskTimeline(id)).data; timelineVisible.value = true }
 async function download(report: string) {

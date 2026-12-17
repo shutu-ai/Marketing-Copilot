@@ -565,6 +565,26 @@ def _live_campaign_counter_snapshot(business_day: str | None = None) -> dict | N
     return snapshot if isinstance(snapshot, dict) else None
 
 
+def send_failure_totals() -> dict | None:
+    """Aggregate send-failure counters across campaigns from the live snapshot.
+
+    Read-only and in-memory: the counters are maintained by
+    ``ProgressPersistence`` and reading them neither opens DuckDB nor touches
+    the send workers.  ``None`` when the runtime is not active.
+    """
+
+    snapshot = _live_campaign_counter_snapshot()
+    if not isinstance(snapshot, dict):
+        return None
+    totals = {"write_failed": 0, "response_error": 0}
+    for item in snapshot.get("campaigns") or []:
+        for field in totals:
+            value = item.get(field)
+            if isinstance(value, (int, float)):
+                totals[field] += int(value)
+    return totals
+
+
 def _counter_stats(counters: list[dict]) -> dict[str, int]:
     fields = (
         "accepted_tasks", "tasks_taken", "socket_written_events",
