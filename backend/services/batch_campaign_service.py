@@ -353,13 +353,59 @@ def get_all() -> list:
     return [_enrich(dict(r)) for r in rows]
 
 
-def list_campaigns(page: int = 1, page_size: int = 50) -> dict:
+# Sortable columns for the paged list.  Column names cannot be bound as SQL
+# parameters, so the UI-provided field is mapped through this whitelist.
+_LIST_SORT_COLUMNS = {
+    "created_at": "created_at",
+    "name": "name",
+    "start_time": "start_time",
+    "end_time": "end_time",
+    "status": "status",
+}
+
+
+def list_campaigns(page: int = 1, page_size: int = 50, name: str = "",
+                   start_from: str = "", start_to: str = "",
+                   end_from: str = "", end_to: str = "",
+                   status: str = "",
+                   sort_by: str = "created_at", sort_order: str = "desc") -> dict:
+    conditions: list[str] = []
+    params: list[object] = []
+    keyword = str(name or "").strip()
+    if keyword:
+        conditions.append("name LIKE ?")
+        params.append(f"%{keyword}%")
+    status_value = str(status or "").strip()
+    if status_value:
+        conditions.append("status=?")
+        params.append(status_value)
+    for field, lower, upper in (
+        ("start_time", start_from, start_to),
+        ("end_time", end_from, end_to),
+    ):
+        # Timestamps are TEXT; compare on the date prefix so a plain
+        # YYYY-MM-DD range is inclusive of the whole boundary days.
+        lower = str(lower or "").strip()
+        upper = str(upper or "").strip()
+        if lower:
+            conditions.append(f"substr({field},1,10)>=?")
+            params.append(lower[:10])
+        if upper:
+            conditions.append(f"substr({field},1,10)<=?")
+            params.append(upper[:10])
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+    column = _LIST_SORT_COLUMNS.get(str(sort_by or "").strip(), "created_at")
+    direction = "ASC" if str(sort_order or "").strip().lower() == "asc" else "DESC"
+
     def read(conn):
-        total = conn.execute("SELECT COUNT(*) cnt FROM batch_campaigns").fetchone()["cnt"]
+        total = conn.execute(
+            f"SELECT COUNT(*) cnt FROM batch_campaigns{where}", params
+        ).fetchone()["cnt"]
         offset = max(0, page - 1) * page_size
         rows = conn.execute(
-            "SELECT * FROM batch_campaigns ORDER BY created_at DESC LIMIT ? OFFSET ?",
-            (page_size, offset),
+            f"SELECT * FROM batch_campaigns{where} ORDER BY {column} {direction} "
+            "LIMIT ? OFFSET ?",
+            [*params, page_size, offset],
         ).fetchall()
         return total, rows
 

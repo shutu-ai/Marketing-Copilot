@@ -36,7 +36,18 @@ export interface BatchCampaignUploadResult extends BatchCampaign {
   ignored_malformed_rows?: number
 }
 
-export function getCampaigns(params: { page?: number; page_size?: number } = {}) {
+export function getCampaigns(params: {
+  page?: number
+  page_size?: number
+  name?: string
+  start_from?: string
+  start_to?: string
+  end_from?: string
+  end_to?: string
+  status?: string
+  sort_by?: string
+  sort_order?: string
+} = {}) {
   return api.get<CampaignListResult>('/batch-campaigns', { params })
 }
 

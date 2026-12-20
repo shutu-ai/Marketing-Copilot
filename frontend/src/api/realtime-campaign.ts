@@ -59,7 +59,18 @@ export interface RealtimeCampaignListResult {
   items: RealtimeCampaign[]
 }
 
-export function getRealtimeCampaigns(params: { page?: number; page_size?: number } = {}) {
+export function getRealtimeCampaigns(params: {
+  page?: number
+  page_size?: number
+  name?: string
+  start_from?: string
+  start_to?: string
+  end_from?: string
+  end_to?: string
+  status?: string
+  sort_by?: string
+  sort_order?: string
+} = {}) {
   return api.get<RealtimeCampaignListResult>('/realtime-campaigns', { params })
 }
 

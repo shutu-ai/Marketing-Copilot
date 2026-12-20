@@ -8,12 +8,56 @@
       </template>
     </PageHeader>
 
+    <div class="list-toolbar">
+      <el-input
+        v-model="filters.name"
+        :placeholder="$t('common.search')"
+        clearable
+        style="width: 180px"
+        @change="applyFilters"
+        @clear="applyFilters"
+      />
+      <el-date-picker
+        v-model="filters.startRange"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        :start-placeholder="$t('campaign.startTime')"
+        :end-placeholder="$t('campaign.startTime')"
+        style="width: 260px"
+        @change="applyFilters"
+      />
+      <el-date-picker
+        v-model="filters.endRange"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        :start-placeholder="$t('campaign.endTime')"
+        :end-placeholder="$t('campaign.endTime')"
+        style="width: 260px"
+        @change="applyFilters"
+      />
+      <el-select
+        v-model="filters.status"
+        clearable
+        :placeholder="$t('campaign.status')"
+        style="width: 130px"
+        @change="applyFilters"
+      >
+        <el-option
+          v-for="s in statusOptions"
+          :key="s"
+          :label="$t('campaign.status_' + s)"
+          :value="s"
+        />
+      </el-select>
+      <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
+    </div>
+
     <div class="table-shell">
-    <el-table :data="campaigns" stripe v-loading="loading" style="width: 100%">
+    <el-table :data="campaigns" stripe v-loading="loading" style="width: 100%" @sort-change="handleSortChange">
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" :label="$t('campaign.name')" min-width="140" />
-      <el-table-column prop="start_time" :label="$t('campaign.startTime')" width="170" />
-      <el-table-column prop="end_time" :label="$t('campaign.endTime')" width="170" />
+      <el-table-column prop="name" :label="$t('campaign.name')" min-width="140" sortable="custom" />
+      <el-table-column prop="start_time" :label="$t('campaign.startTime')" width="170" sortable="custom" />
+      <el-table-column prop="end_time" :label="$t('campaign.endTime')" width="170" sortable="custom" />
       <el-table-column :label="$t('campaign.sendStartTime')" width="90">
         <template #default="{ row }">
           {{ row.send_start_time || '-' }}
@@ -312,7 +356,7 @@
 
 <script setup lang="ts">
 import i18n from '@/i18n'
-import { ref, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -410,10 +454,58 @@ async function fetchSmppConfigs() {
   }
 }
 
+const filters = reactive({
+  name: '',
+  startRange: null as [string, string] | null,
+  endRange: null as [string, string] | null,
+  status: '',
+})
+const statusOptions = ['not_started', 'in_progress', 'paused', 'ended', 'completed', 'cancelled']
+const sortBy = ref('created_at')
+const sortOrder = ref('desc')
+
+function applyFilters() {
+  page.value = 1
+  void fetchList()
+}
+
+function resetFilters() {
+  filters.name = ''
+  filters.startRange = null
+  filters.endRange = null
+  filters.status = ''
+  sortBy.value = 'created_at'
+  sortOrder.value = 'desc'
+  applyFilters()
+}
+
+function handleSortChange({ prop, order }: { prop: string; order: string | null }) {
+  if (order && ['name', 'start_time', 'end_time', 'status'].includes(prop)) {
+    sortBy.value = prop
+    sortOrder.value = order === 'ascending' ? 'asc' : 'desc'
+  } else {
+    sortBy.value = 'created_at'
+    sortOrder.value = 'desc'
+  }
+  page.value = 1
+  void fetchList()
+}
+
 async function fetchList() {
   loading.value = true
   try {
-    const res = await api.getCampaigns({ page: page.value, page_size: pageSize.value })
+    const res = await api.getCampaigns({
+      page: page.value,
+      page_size: pageSize.value,
+      name: filters.name,
+      start_from: filters.startRange?.[0] || '',
+      start_to: filters.startRange?.[1] || '',
+      end_from: filters.endRange?.[0] || '',
+      end_to: filters.endRange?.[1] || '',
+      status: filters.status,
+      sort_by: sortBy.value,
+      sort_order: sortOrder.value,
+    })
     campaigns.value = res.data.items || []
     total.value = res.data.total ?? campaigns.value.length
   } finally {
@@ -677,6 +769,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
 .campaign-actions {
   display: flex;
   align-items: center;

@@ -54,8 +54,15 @@ def test_sftp_connection(data: SftpConnectionTest):
 
 @router.get("")
 
-def list_campaigns(page: int = 1, page_size: int = Query(50, le=200)):
-    result = realtime_campaign_service.list_campaigns(page, page_size)
+def list_campaigns(page: int = 1, page_size: int = Query(50, le=200),
+                   name: str = "", start_from: str = "", start_to: str = "",
+                   end_from: str = "", end_to: str = "", status: str = "",
+                   sort_by: str = "created_at", sort_order: str = "desc"):
+    result = realtime_campaign_service.list_campaigns(
+        page, page_size, name=name, start_from=start_from, start_to=start_to,
+        end_from=end_from, end_to=end_to, status=status,
+        sort_by=sort_by, sort_order=sort_order,
+    )
     result["items"] = [realtime_campaign_service.public_campaign(item) for item in result["items"]]
     return result
 

@@ -10,8 +10,15 @@ router = APIRouter(prefix="/api/batch-campaigns", tags=["Batch Campaign"])
 
 
 @router.get("")
-def list_campaigns(page: int = 1, page_size: int = Query(50, le=200)):
-    return batch_campaign_service.list_campaigns(page, page_size)
+def list_campaigns(page: int = 1, page_size: int = Query(50, le=200),
+                   name: str = "", start_from: str = "", start_to: str = "",
+                   end_from: str = "", end_to: str = "", status: str = "",
+                   sort_by: str = "created_at", sort_order: str = "desc"):
+    return batch_campaign_service.list_campaigns(
+        page, page_size, name=name, start_from=start_from, start_to=start_to,
+        end_from=end_from, end_to=end_to, status=status,
+        sort_by=sort_by, sort_order=sort_order,
+    )
 
 
 @router.get("/{campaign_id}")
