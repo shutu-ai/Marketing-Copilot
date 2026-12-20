@@ -122,11 +122,32 @@ def audits(page: int = 1, page_size: int = Query(100, le=500), action: str = "")
     return p1_service.list_audit_logs(page, page_size, action)
 
 
-def _export_rows(report: str):
+def _export_rows(report: str, campaign_type: str = "", campaign_id: int = 0,
+                 business_day: str = ""):
     if report == "tasks":
-        return vnext_service.export_tasks()
+        return vnext_service.export_tasks(
+            campaign_type=campaign_type, campaign_id=campaign_id, business_day=business_day,
+        )
     elif report == "files":
-        query = "SELECT * FROM processed_files ORDER BY detected_at DESC"
+        # processed_files only holds realtime ingestion records; keep the
+        # export bounded with the same filters as the task export.
+        conditions: list[str] = []
+        file_params: list[object] = []
+        if str(campaign_type or "").strip():
+            conditions.append("campaign_type=?")
+            file_params.append(str(campaign_type).strip())
+        if int(campaign_id or 0) > 0:
+            conditions.append("campaign_id=?")
+            file_params.append(int(campaign_id))
+        if str(business_day or "").strip():
+            conditions.append("CAST(detected_at AS DATE)=CAST(? AS DATE)")
+            file_params.append(str(business_day).strip())
+        where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+        query = f"SELECT * FROM processed_files{where} ORDER BY detected_at DESC"
+        return read_transaction(
+            lambda conn: [dict(r) for r in conn.execute(query, file_params).fetchall()],
+            operation="operations.export.files",
+        )
     elif report == "failures":
         query = "SELECT * FROM failed_task_archive ORDER BY archived_at DESC"
     elif report == "audits":
@@ -140,9 +161,15 @@ def _export_rows(report: str):
 
 
 @router.get("/export/{report}")
-def export_report(report: str):
+def export_report(report: str, campaign_type: str = "", campaign_id: int = 0,
+                  business_day: str = ""):
     try:
-        rows = _export_rows(report)
+        rows = _export_rows(
+            report,
+            campaign_type=campaign_type,
+            campaign_id=campaign_id,
+            business_day=business_day,
+        )
     except vnext_service.TaskIndexUnavailable as exc:
         raise HTTPException(
             status_code=503,

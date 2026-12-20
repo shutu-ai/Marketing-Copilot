@@ -132,7 +132,7 @@
       <el-tab-pane v-if="isAdmin" :label="$t('legacy.xa4231334')" name="audits">
         <div class="toolbar">
           <el-input v-model="auditAction" :placeholder="$t('legacy.x1d85b707')" clearable style="width:220px" @change="handleAuditFilter" />
-          <el-button v-for="report in reports.filter(item => (item.value !== 'audits' || isAdmin) && (!isVnext || item.value !== 'failures'))" :key="report.value" @click="download(report.value)">{{ $t('legacy.x55405ea6') }}{{ report.label }}</el-button>
+          <el-button v-for="report in reports.filter(item => (item.value !== 'audits' || isAdmin) && (!isVnext || item.value !== 'failures'))" :key="report.value" @click="onExport(report.value)">{{ $t('legacy.x55405ea6') }}{{ report.label }}</el-button>
         </div>
         <el-table v-loading="loading" :data="audits">
           <el-table-column prop="created_at" :label="$t('logViewer.time')" width="180" />
@@ -157,6 +157,23 @@
       <el-descriptions v-if="timeline.task" :column="1" border><el-descriptions-item :label="$t('legacy.x0e46d8d6')">#{{ timeline.task.id }} · {{ timeline.task.msisdn }}</el-descriptions-item><el-descriptions-item :label="$t('update.currentStatus')">{{ timeline.task.status }}</el-descriptions-item></el-descriptions>
       <el-timeline class="timeline"><el-timeline-item v-for="event in timeline.events" :key="event.id" :timestamp="event.created_at" placement="top"><strong>{{ event.event_type }}</strong><div>{{ event.from_status }} → {{ event.to_status }}</div><small>{{ event.message }}</small></el-timeline-item></el-timeline>
     </el-drawer>
+
+    <el-dialog v-model="taskExportVisible" :title="taskExportTitle" width="440px">
+      <el-form label-width="90px" size="small">
+        <el-form-item :label="$t('campaign.date')">
+          <el-date-picker v-model="taskExportDay" type="date" value-format="YYYY-MM-DD" clearable :placeholder="$t('common.all')" style="width: 100%" />
+        </el-form-item>
+        <el-form-item :label="$t('capacity.campaign')">
+          <el-select v-model="taskExportCampaign" clearable :placeholder="$t('common.all')" style="width: 100%">
+            <el-option v-for="item in exportCampaignOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="taskExportVisible = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="taskExporting" @click="confirmTaskExport">{{ $t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -282,9 +299,9 @@ async function campaignAction(row: any, action: string) { await ElMessageBox.con
 async function bulkAction(action: 'retry' | 'archive') { await ops.bulkFailedTasks(action, selectedTasks.value.map(item => item.id)); ElMessage.success(i18n.global.t('dynamic.bulkProcessedTasks',{count:selectedTasks.value.length})); selectedTasks.value = []; await loadFailures() }
 async function resolve(id: number) { await ops.resolveException(id); await loadExceptions() }
 async function openTimeline(id: number) { timeline.value = (await ops.getTaskTimeline(id)).data; timelineVisible.value = true }
-async function download(report: string) {
+async function download(report: string, params: Record<string, string | number> = {}) {
   try {
-    const response = await ops.exportReport(report)
+    const response = await ops.exportReport(report, params)
     const url = URL.createObjectURL(response.data)
     const link = document.createElement('a')
     link.href = url
@@ -293,8 +310,51 @@ async function download(report: string) {
     URL.revokeObjectURL(url)
   } catch (error: any) {
     const detail = error.response?.data?.detail
-    const message = typeof detail === 'object' ? detail.message : detail
+    const message = typeof detail === 'object' && detail ? detail.message : detail
     ElMessage.error(message || i18n.global.t('common.connectionFailed'))
+  }
+}
+const taskExportVisible = ref(false)
+const taskExportReport = ref<'tasks' | 'files'>('tasks')
+const taskExportDay = ref('')
+const taskExportCampaign = ref('')
+const taskExporting = ref(false)
+const exportCampaignOptions = ref<{ value: string; label: string }[]>([])
+const taskExportTitle = computed(() =>
+  `${i18n.global.t('legacy.x55405ea6')}${i18n.global.t(taskExportReport.value === 'files' ? 'legacy.x2a0c4740' : 'legacy.x0e46d8d6')}`,
+)
+function onExport(report: string) {
+  if (report !== 'tasks' && report !== 'files') {
+    void download(report)
+    return
+  }
+  taskExportReport.value = report === 'files' ? 'files' : 'tasks'
+  taskExportDay.value = ''
+  taskExportCampaign.value = ''
+  taskExportVisible.value = true
+  ops.getOperationsProgress(1, 200).then(res => {
+    // processed_files only records realtime ingestion, so the files export
+    // offers realtime campaigns only; the task export covers both types.
+    const items = (res.data.items || []).filter((item: any) =>
+      taskExportReport.value === 'files' ? item.campaign_type === 'realtime' : true)
+    exportCampaignOptions.value = items.map((item: any) => ({
+      value: `${item.campaign_type}:${item.campaign_id}`,
+      label: `${item.name}（${item.campaign_type} #${item.campaign_id}）`,
+    }))
+  }).catch(() => { exportCampaignOptions.value = [] })
+}
+async function confirmTaskExport() {
+  taskExporting.value = true
+  try {
+    const [type, id] = taskExportCampaign.value ? taskExportCampaign.value.split(':') : ['', '']
+    await download(taskExportReport.value, {
+      business_day: taskExportDay.value || '',
+      campaign_type: type || '',
+      campaign_id: id ? Number(id) : 0,
+    })
+    taskExportVisible.value = false
+  } finally {
+    taskExporting.value = false
   }
 }
 watch(() => route.query.tab, value => {

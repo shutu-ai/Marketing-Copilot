@@ -1032,8 +1032,15 @@ def list_tasks(page: int = 1, page_size: int = 50, status: str = "", campaign_ty
     }
 
 
-def export_tasks() -> list[dict]:
-    """Export the sidecar task index without opening any DuckDB connection."""
+def export_tasks(campaign_type: str = "", campaign_id: int = 0,
+                 business_day: str = "") -> list[dict]:
+    """Export the sidecar task index without opening any DuckDB connection.
+
+    Optional filters keep the CSV bounded: business day, campaign type and
+    campaign id map directly to indexed columns.  Unfiltered exports remain
+    available for offline tooling but the UI always passes at least one
+    filter to avoid dumping the whole retained window into memory.
+    """
 
     try:
         value = runtime()
@@ -1051,12 +1058,25 @@ def export_tasks() -> list[dict]:
             connection.close()
             raise TaskIndexUnavailable()
         try:
+            conditions: list[str] = []
+            params: list[object] = []
+            if str(campaign_type or "").strip():
+                conditions.append("campaign_type=?")
+                params.append(str(campaign_type).strip())
+            if int(campaign_id or 0) > 0:
+                conditions.append("campaign_id=?")
+                params.append(int(campaign_id))
+            if str(business_day or "").strip():
+                conditions.append("business_day=?")
+                params.append(str(business_day).strip())
+            where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
             rows_cursor = connection.execute(
-                """SELECT event_id,campaign_name,campaign_type,campaign_id,route_id,
+                f"""SELECT event_id,campaign_name,campaign_type,campaign_id,route_id,
                           normalized_msisdn,language,message,state,parts_written,
                           parts_total,error,created_at,last_event_at,business_day
-                     FROM vnext_task_index
-                    ORDER BY created_at DESC,ordinal DESC,event_id DESC"""
+                     FROM vnext_task_index {where}
+                    ORDER BY created_at DESC,ordinal DESC,event_id DESC""",
+                params,
             )
             rows = rows_cursor.fetchall()
             return [_task_item_from_event(dict(row)) for row in rows]

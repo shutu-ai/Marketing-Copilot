@@ -17,4 +17,7 @@ export const getConfigurationHealth = (record_events = false) => api.get<any[]>(
 export const getAuditLogs = (page = 1, page_size = 50, action = '') =>
   api.get<any>('/operations/audits', { params: { page, page_size, action } })
 export const getDlrCodes = () => api.get<Record<string, any>>('/sms-tasks/dlr-codes')
-export const exportReport = (report: string) => api.get(`/operations/export/${report}`, { responseType: 'blob' })
+export const exportReport = (
+  report: string,
+  params: { campaign_type?: string; campaign_id?: number; business_day?: string } = {},
+) => api.get(`/operations/export/${report}`, { responseType: 'blob', params })
