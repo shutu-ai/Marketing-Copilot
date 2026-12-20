@@ -29,7 +29,7 @@
         <el-table-column prop="source_addr" :label="$t('smpp.sourceAddr')" width="130" />
         <el-table-column prop="bind_type" :label="$t('smpp.bindType')" width="120" />
         <el-table-column prop="priority" :label="$t('legacy.xee8ecb9e')" width="90" />
-        <el-table-column prop="pool_size" :label="$t('remaining.x64cea34e')" width="80" />
+        <el-table-column prop="pool_size" :label="$t('smpp.poolSize')" width="80" />
         <el-table-column prop="window_size" :label="$t('smpp.windowSize')" width="100" />
         <el-table-column prop="tps" label="TPS" width="70" />
         <el-table-column :label="$t('common.status')" width="80">
