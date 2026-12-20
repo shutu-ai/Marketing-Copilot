@@ -185,23 +185,87 @@ def all_campaign_progress() -> list:
     return result
 
 
-def list_campaign_progress(page: int = 1, page_size: int = 50) -> dict:
-    def read(conn):
-        total = conn.execute(
-            """SELECT (SELECT COUNT(*) FROM batch_campaigns) +
-                      (SELECT COUNT(*) FROM realtime_campaigns) cnt"""
-        ).fetchone()["cnt"]
-        rows = conn.execute(
-            """SELECT campaign_type, campaign_id FROM (
-                   SELECT 'batch' AS campaign_type, id AS campaign_id, created_at FROM batch_campaigns
-                   UNION ALL
-                   SELECT 'realtime' AS campaign_type, id AS campaign_id, created_at FROM realtime_campaigns
-               ) ORDER BY created_at DESC LIMIT ? OFFSET ?""",
-            (page_size, max(0, page - 1) * page_size),
-        ).fetchall()
-        return total, rows
+_PROGRESS_SORT_COLUMNS = {
+    "created_at": "created_at",
+    "name": "name",
+    "status": "status",
+    "campaign_type": "campaign_type",
+}
 
-    total, rows = read_transaction(read, operation="operations.campaign_progress.list")
+
+def _campaign_sent_totals() -> dict:
+    """One-shot vnext sent totals keyed by (campaign_type, campaign_id)."""
+
+    try:
+        from services import vnext_service
+        snapshot = vnext_service.live_campaign_counter_snapshot()
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        return {}
+    totals: dict = {}
+    for item in (snapshot or {}).get("campaigns") or []:
+        key = (str(item.get("campaign_type") or ""), int(item.get("campaign_id") or 0))
+        totals[key] = totals.get(key, 0) + int(item.get("socket_written_events") or 0)
+    return totals
+
+
+def list_campaign_progress(page: int = 1, page_size: int = 50,
+                           campaign_type: str = "", name: str = "", status: str = "",
+                           sort_by: str = "created_at", sort_order: str = "desc") -> dict:
+    conditions: list[str] = []
+    params: list[object] = []
+    keyword = str(name or "").strip()
+    if keyword:
+        conditions.append("name LIKE ?")
+        params.append(f"%{keyword}%")
+    status_value = str(status or "").strip()
+    if status_value:
+        conditions.append("status=?")
+        params.append(status_value)
+    type_value = str(campaign_type or "").strip()
+    if type_value:
+        conditions.append("campaign_type=?")
+        params.append(type_value)
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+
+    sort_key = str(sort_by or "").strip()
+    direction = "ASC" if str(sort_order or "").strip().lower() == "asc" else "DESC"
+    sort_column = _PROGRESS_SORT_COLUMNS.get(sort_key)
+
+    def read(conn):
+        union = f"""SELECT campaign_type, campaign_id FROM (
+                       SELECT 'batch' AS campaign_type, id AS campaign_id, name, status, created_at
+                         FROM batch_campaigns
+                       UNION ALL
+                       SELECT 'realtime' AS campaign_type, id AS campaign_id, name, status, created_at
+                         FROM realtime_campaigns
+                   ) c{where}"""
+        total = conn.execute(
+            f"SELECT COUNT(*) cnt FROM ({union}) filtered", params
+        ).fetchone()["cnt"]
+        if sort_column:
+            rows = conn.execute(
+                f"{union} ORDER BY {sort_column} {direction} LIMIT ? OFFSET ?",
+                [*params, page_size, max(0, page - 1) * page_size],
+            ).fetchall()
+            return total, rows, []
+        # Sorting by the progress column happens outside SQL: pull every
+        # filtered key, order by the one-shot vnext sent totals and paginate
+        # in memory.  Campaign counts are small, so this stays bounded.
+        all_rows = conn.execute(f"{union} ORDER BY created_at DESC", params).fetchall()
+        return total, all_rows, None
+
+    total, rows, ordered_rows = read_transaction(read, operation="operations.campaign_progress.list")
+    if ordered_rows is None:
+        sent_totals = _campaign_sent_totals()
+        ordered_rows = sorted(
+            rows,
+            key=lambda row: (
+                sent_totals.get((row["campaign_type"], int(row["campaign_id"])), 0),
+            ),
+            reverse=(direction == "DESC"),
+        )
+        offset = max(0, page - 1) * page_size
+        rows = ordered_rows[offset:offset + page_size]
     items = [campaign_progress(row["campaign_type"], row["campaign_id"]) for row in rows]
     return {
         "total": total, "page": page, "page_size": page_size, "items": items,

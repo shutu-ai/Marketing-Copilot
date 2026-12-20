@@ -7,11 +7,29 @@
 
     <el-tabs v-model="activeTab" class="operations-tabs" @tab-change="changeTab">
       <el-tab-pane :label="$t('legacy.x640de727')" name="progress">
-        <el-table v-loading="loading" :data="progressRows" stripe>
-          <el-table-column prop="campaign_type" :label="$t('legacy.x226b0912')" width="90" />
-          <el-table-column prop="name" :label="$t('legacy.x36c6f572')" min-width="180" />
-          <el-table-column prop="status" :label="$t('common.status')" width="110"><template #default="{ row }"><StatusTag :status="row.status" /></template></el-table-column>
-          <el-table-column min-width="220">
+        <div class="list-toolbar">
+          <el-select v-model="progressFilters.campaign_type" clearable :placeholder="$t('legacy.x226b0912')" style="width: 110px" @change="applyProgressFilters">
+            <el-option :label="$t('legacy.xe099c261')" value="batch" />
+            <el-option :label="$t('legacy.x2843e2f6')" value="realtime" />
+          </el-select>
+          <el-input
+            v-model="progressFilters.name"
+            :placeholder="$t('common.search')"
+            clearable
+            style="width: 180px"
+            @change="applyProgressFilters"
+            @clear="applyProgressFilters"
+          />
+          <el-select v-model="progressFilters.status" clearable :placeholder="$t('common.status')" style="width: 130px" @change="applyProgressFilters">
+            <el-option v-for="s in progressStatusOptions" :key="s" :label="$t('campaign.status_' + s)" :value="s" />
+          </el-select>
+          <el-button @click="resetProgressFilters">{{ $t('common.reset') }}</el-button>
+        </div>
+        <el-table v-loading="loading" :data="progressRows" stripe @sort-change="handleProgressSort">
+          <el-table-column prop="campaign_type" :label="$t('legacy.x226b0912')" width="90" sortable="custom" />
+          <el-table-column prop="name" :label="$t('legacy.x36c6f572')" min-width="180" sortable="custom" />
+          <el-table-column prop="status" :label="$t('common.status')" width="110" sortable="custom"><template #default="{ row }"><StatusTag :status="row.status" /></template></el-table-column>
+          <el-table-column prop="sent_total" min-width="220" :sortable="isVnext ? 'custom' : false">
             <template #header>{{ isVnext ? $t('campaign.sentTimeProgress') : $t('legacy.x7baf4795') }}</template>
             <template #default="{ row }">
               <div v-if="isVnext" class="op-progress-cell">
@@ -179,7 +197,7 @@
 
 <script setup lang="ts">
 import i18n from '@/i18n'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StatusTag from '@/components/StatusTag.vue'
@@ -194,6 +212,30 @@ const authStore = useAuthStore()
 const canOperate = computed(() => ['admin', 'marketing'].includes(authStore.role))
 const isAdmin = computed(() => authStore.role === 'admin')
 const isVnext = computed(() => progressPipeline.value === 'vnext')
+const progressFilters = reactive({ campaign_type: '', name: '', status: '' })
+const progressStatusOptions = ['not_started', 'in_progress', 'paused', 'ended', 'completed', 'cancelled']
+const progressSortBy = ref('created_at')
+const progressSortOrder = ref('desc')
+function applyProgressFilters() { progressPage.value = 1; void loadProgress() }
+function resetProgressFilters() {
+  progressFilters.campaign_type = ''
+  progressFilters.name = ''
+  progressFilters.status = ''
+  progressSortBy.value = 'created_at'
+  progressSortOrder.value = 'desc'
+  applyProgressFilters()
+}
+function handleProgressSort({ prop, order }: { prop: string; order: string | null }) {
+  if (order && ['campaign_type', 'name', 'status', 'sent_total'].includes(prop)) {
+    progressSortBy.value = prop
+    progressSortOrder.value = order === 'ascending' ? 'asc' : 'desc'
+  } else {
+    progressSortBy.value = 'created_at'
+    progressSortOrder.value = 'desc'
+  }
+  progressPage.value = 1
+  void loadProgress()
+}
 function windowPercent(row: any): number | null {
   const start = Date.parse(String(row.start_time || '').replace(' ', 'T'))
   const end = Date.parse(String(row.end_time || '').replace(' ', 'T'))
@@ -244,7 +286,13 @@ const reports = [{ value: 'tasks', label: i18n.global.t('legacy.x0e46d8d6') }, {
 
 async function withLoading(work: () => Promise<void>) { loading.value = true; try { await work() } finally { loading.value = false } }
 const loadProgress = () => withLoading(async () => {
-  const res = await ops.getOperationsProgress(progressPage.value, progressPageSize.value)
+  const res = await ops.getOperationsProgress(progressPage.value, progressPageSize.value, {
+    campaign_type: progressFilters.campaign_type,
+    name: progressFilters.name,
+    status: progressFilters.status,
+    sort_by: progressSortBy.value,
+    sort_order: progressSortOrder.value,
+  })
   progressRows.value = res.data.items || []
   progressTotal.value = res.data.total ?? progressRows.value.length
   // Page-level pipeline from the backend; fall back to row fields for older backends.
@@ -378,6 +426,7 @@ onMounted(refreshActive)
 
 <style scoped>
 .page-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}.page-header h2{margin:0}.page-header p{margin:6px 0 0;color:var(--mc-text-secondary)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}.health-grid{margin-bottom:14px}.health-grid .el-col{margin-bottom:10px}.timeline{margin-top:24px}.section-title{margin:24px 0 12px;color:var(--mc-text);font-size:16px}small{color:var(--mc-text-tertiary)}.operations-center :deep(.el-tabs__header){overflow:hidden}.operations-center :deep(.el-tabs__nav-wrap){overflow-x:auto;scrollbar-width:none}.operations-center :deep(.el-tabs__nav-wrap::-webkit-scrollbar){display:none}.operations-center :deep(.el-tabs__content){padding-top:10px}.pagination{justify-content:flex-end;padding:12px 0}
+.list-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
 .op-progress-cell{line-height:1.5}
 .op-progress-bar{display:flex;align-items:center;gap:8px}
 .op-progress-bar .el-progress{flex:1}

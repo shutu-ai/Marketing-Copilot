@@ -1,7 +1,11 @@
 import api from './index'
 
-export const getOperationsProgress = (page = 1, page_size = 50) =>
-  api.get<any>('/operations/progress', { params: { page, page_size } })
+export const getOperationsProgress = (
+  page = 1,
+  page_size = 50,
+  params: { campaign_type?: string; name?: string; status?: string; sort_by?: string; sort_order?: string } = {},
+) =>
+  api.get<any>('/operations/progress', { params: { page, page_size, ...params } })
 export const runCampaignAction = (campaign_type: string, campaign_id: number, action: string) =>
   api.post('/operations/campaigns/action', { campaign_type, campaign_id, action })
 export const bulkFailedTasks = (action: 'retry' | 'archive', task_ids: number[]) =>

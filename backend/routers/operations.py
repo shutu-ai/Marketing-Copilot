@@ -43,8 +43,13 @@ def campaign_action(body: CampaignActionRequest):
 
 
 @router.get("/progress")
-def progress(page: int = 1, page_size: int = Query(50, le=200)):
-    return p1_service.list_campaign_progress(page, page_size)
+def progress(page: int = 1, page_size: int = Query(50, le=200),
+             campaign_type: str = "", name: str = "", status: str = "",
+             sort_by: str = "created_at", sort_order: str = "desc"):
+    return p1_service.list_campaign_progress(
+        page, page_size, campaign_type=campaign_type, name=name, status=status,
+        sort_by=sort_by, sort_order=sort_order,
+    )
 
 
 @router.get("/progress/{campaign_type}/{campaign_id}")

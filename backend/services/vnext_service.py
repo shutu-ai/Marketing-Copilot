@@ -565,6 +565,18 @@ def _live_campaign_counter_snapshot(business_day: str | None = None) -> dict | N
     return snapshot if isinstance(snapshot, dict) else None
 
 
+def live_campaign_counter_snapshot() -> dict | None:
+    """Public read of the in-memory per-campaign worker counter snapshot.
+
+    Read-only and maintained by ``ProgressPersistence``; reading it neither
+    opens DuckDB nor touches the send workers.  ``None`` when the runtime is
+    not active.
+    """
+
+    snapshot = _live_campaign_counter_snapshot()
+    return snapshot if isinstance(snapshot, dict) else None
+
+
 def send_failure_totals() -> dict | None:
     """Aggregate send-failure counters across campaigns from the live snapshot.
 
