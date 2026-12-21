@@ -244,16 +244,33 @@ def archive_duplicate(path: str, campaign_dir: str, filename: str) -> str:
 
 
 def event(category: str, code: str, message: str, severity: str = "error", context=None):
+    """Record a deduplicated system event.
+
+    When an unresolved event with the same category/code exists, its
+    severity, message and context are refreshed in place so the alert shows
+    the latest occurrence while ``created_at`` keeps the first-seen time.
+    Content is compared first so repeated identical occurrences do not
+    generate write traffic.
+    """
     def write(conn):
+        payload_message = str(message)[:2000]
+        payload_context = json.dumps(context or {}, ensure_ascii=False)
         existing = conn.execute(
-            "SELECT id FROM system_events WHERE category=? AND code=? AND resolved=0 LIMIT 1",
+            "SELECT id,message,context FROM system_events WHERE category=? AND code=? AND resolved=0 LIMIT 1",
             (category, code),
         ).fetchone()
-        if not existing:
+        if existing:
+            if existing["message"] == payload_message and existing["context"] == payload_context:
+                return
             conn.execute(
-                "INSERT INTO system_events(category,severity,code,message,context) VALUES (?,?,?,?,?)",
-                (category, severity, code, str(message)[:2000], json.dumps(context or {}, ensure_ascii=False)),
+                "UPDATE system_events SET severity=?,message=?,context=? WHERE id=?",
+                (severity, payload_message, payload_context, existing["id"]),
             )
+            return
+        conn.execute(
+            "INSERT INTO system_events(category,severity,code,message,context) VALUES (?,?,?,?,?)",
+            (category, severity, code, payload_message, payload_context),
+        )
 
     write_transaction(write, operation="system_event.write")
 
