@@ -43,10 +43,29 @@ SPOOL_GAP_RECOVERY_BATCH_SIZE = 4096
 
 
 def _restartable_progress_failure(snapshot: dict) -> bool:
-    """Return whether a blocked worker can be recycled without redispatch."""
+    """Return whether a blocked worker can be recycled without redispatch.
+
+    A latched store with zero unresolved durability is recyclable: the
+    checkpoint fence advanced before any socket write, so recycling drops at
+    most the uncertain terminal result of the current task — the documented
+    drop-current-task policy.  Submit rejections recorded as lost events are
+    deliberately not blocking: they never create resend risk (checkpointed
+    records are never redelivered), they only undercount terminal events,
+    and undispatched records are re-derived from the durable spool.
+    Failures with unresolved durability (queue full / journal append
+    failure) stay operator-only because replay cannot tell which of those
+    events reached the journal.
+    """
 
     progress = snapshot.get("progress") or {}
-    return False
+    if bool(progress.get("accepting", True)):
+        return False
+    return (
+        int(progress.get("unresolved_events", 0) or 0) == 0
+        and int(progress.get("unresolved_bytes", 0) or 0) == 0
+        and int(progress.get("retry_batch_events", 0) or 0) == 0
+        and int(progress.get("pending_durability", 0) or 0) == 0
+    )
 
 
 def _plan_partition_rebalance(

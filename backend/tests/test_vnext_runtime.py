@@ -7,8 +7,8 @@ from vnext.task_index import connect_writer, mark_ready, upsert_rows
 from vnext.runtime import VNextRuntime, _restartable_progress_failure
 
 
-def test_blocked_progress_failures_are_restartable_without_redispatch():
-    snapshot = {
+def _latched_progress_snapshot() -> dict:
+    return {
         "progress": {
             "accepting": False,
             "pending_durability": 0,
@@ -16,16 +16,42 @@ def test_blocked_progress_failures_are_restartable_without_redispatch():
             "reservations_bytes": 0,
             "retry_batch_events": 0,
             "unresolved_events": 0,
+            "unresolved_bytes": 0,
         },
         "progress_lost_events": 0,
         "inflight": 0,
         "transports": [{"window_inflight": 0, "response_callback_pending": 0}],
     }
+
+
+def test_blocked_progress_failures_are_restartable_without_redispatch():
+    snapshot = _latched_progress_snapshot()
+    assert _restartable_progress_failure(snapshot) is True
+    # Lost submit rejections never create resend risk (checkpointed records
+    # are not redelivered), so they do not block a recycle.  This is the
+    # 2026-12-21 17:30 production incident state: all four workers latched
+    # with unresolved=0 and stayed dead for 27h under the old always-False
+    # policy.
+    snapshot["progress_lost_events"] = 84
+    snapshot["progress"]["writer_errors"] = 1
+    assert _restartable_progress_failure(snapshot) is True
+
+
+def test_unresolved_progress_failures_stay_operator_only():
+    snapshot = _latched_progress_snapshot()
+    snapshot["progress"]["accepting"] = True
     assert _restartable_progress_failure(snapshot) is False
-    snapshot["progress_lost_events"] = 1
-    assert _restartable_progress_failure(snapshot) is False
-    snapshot["progress_lost_events"] = 0
+    snapshot = _latched_progress_snapshot()
     snapshot["progress"]["unresolved_events"] = 1
+    assert _restartable_progress_failure(snapshot) is False
+    snapshot = _latched_progress_snapshot()
+    snapshot["progress"]["unresolved_bytes"] = 512
+    assert _restartable_progress_failure(snapshot) is False
+    snapshot = _latched_progress_snapshot()
+    snapshot["progress"]["retry_batch_events"] = 2
+    assert _restartable_progress_failure(snapshot) is False
+    snapshot = _latched_progress_snapshot()
+    snapshot["progress"]["pending_durability"] = 1
     assert _restartable_progress_failure(snapshot) is False
 
 

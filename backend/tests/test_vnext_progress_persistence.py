@@ -901,3 +901,91 @@ async def _test_checkpointed_record_is_not_redispatched_after_restart(tmp_path):
         assert ProgressJournal(journal_path).read() == []
     finally:
         await worker.close_progress(timeout=5)
+
+
+def test_reservation_misuse_persists_marker_and_survives_inflight_batch(tmp_path):
+    """The 2026-12-21 production signature must stay diagnosable.
+
+    A submit-path reservation failure must write its exact reason to the
+    failure marker immediately, and the in-flight durable batch that follows
+    must not clear the latched reason (the old code wiped it, leaving only
+    the generic admission fallback in worker status).
+    """
+
+    journal_path = tmp_path / "progress" / "worker-0.jsonl"
+    journal_path.parent.mkdir(parents=True)
+    aggregate_path = tmp_path / "progress" / "worker-0.progress-aggregate.json"
+    store = ProgressPersistence(
+        ProgressJournal(journal_path, max_bytes=16 * 1024 * 1024),
+        max_pending_items=4096,
+        max_pending_bytes=16 * 1024 * 1024,
+        batch_size=64,
+        flush_interval_seconds=0.05,
+        aggregate_path=aggregate_path,
+    )
+    store.start()
+    try:
+        reservation = store.reserve(items=1, bytes_total=512)
+        event = {
+            "event_id": "burst-1", "campaign_type": "realtime",
+            "campaign_id": 6, "state": "expired",
+            "taken": 1, "accepted": 1, "expired": 1,
+        }
+        assert store.submit(event, reservation) is True
+        # The reservation holds exactly one slot: the second submit must
+        # latch the store with the exhausted-reservation reason.
+        assert store.submit(event, reservation) is False
+        snapshot = store.snapshot()
+        assert snapshot["accepting"] is False
+        assert snapshot["last_error"] == "progress reservation exhausted"
+        assert snapshot["writer_errors"] == 1
+        assert snapshot["unresolved_events"] == 0
+        marker_path = aggregate_path.with_suffix(".failure.json")
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        assert marker["reason"] == "progress reservation exhausted"
+        assert marker["unresolved_events"] == 0
+        # The batch that was already in flight becomes durable without
+        # wiping the latched reason.
+        drain = store.drain(5.0)
+        assert drain["drained"] is True
+        snapshot = store.snapshot()
+        assert snapshot["accepting"] is False
+        assert snapshot["last_error"] == "progress reservation exhausted"
+    finally:
+        store.close(5.0)
+
+
+def test_clean_failure_marker_does_not_block_or_backdate_restart(tmp_path):
+    """A latched-but-clean failure marker is evidence, not a blocker.
+
+    After the watchdog recycles a worker whose marker reports zero
+    unresolved durability, the restarted store must admit work and must not
+    resurrect the stale failure timestamp or reason.
+    """
+
+    journal_path = tmp_path / "progress" / "worker-0.jsonl"
+    journal_path.parent.mkdir(parents=True)
+    aggregate_path = tmp_path / "progress" / "worker-0.progress-aggregate.json"
+    marker_path = aggregate_path.with_suffix(".failure.json")
+    marker_path.write_text(json.dumps({
+        "schema_version": 1,
+        "worker": "worker-0",
+        "failed_at": 1797863400.0,
+        "reason": "progress reservation exhausted",
+        "unresolved_events": 0,
+        "unresolved_bytes": 0,
+        "journal": str(journal_path),
+    }, sort_keys=True) + "\n", encoding="utf-8")
+    store = ProgressPersistence(
+        ProgressJournal(journal_path, max_bytes=16 * 1024 * 1024),
+        aggregate_path=aggregate_path,
+    )
+    store.start()
+    try:
+        snapshot = store.snapshot()
+        assert snapshot["accepting"] is True
+        assert snapshot["unresolved_events"] == 0
+        assert snapshot["unresolved_since"] == 0.0
+        assert snapshot["last_error"] == ""
+    finally:
+        store.close(5.0)

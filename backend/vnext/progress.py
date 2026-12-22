@@ -517,7 +517,12 @@ class ProgressPersistence:
             elapsed_ns = max(0, time.perf_counter_ns() - started_ns)
             with self._lock:
                 self._retry_batch = None
-                self._failure_reason = ""
+                if self._accepting:
+                    # Clear only transient backpressure reasons on recovery.
+                    # When the store has latched a failure, the specific
+                    # reason is the operator evidence and must survive the
+                    # durable batch that was already in flight.
+                    self._failure_reason = ""
                 self._writer_batches += 1
                 self._writer_events_durable += len(events)
                 self._writer_bytes_durable += batch_bytes
@@ -783,6 +788,14 @@ class ProgressPersistence:
         self._aggregate_error = (
             self._aggregate_error or "progress persistence failure"
         )
+        # Persist the reason immediately.  Submit-path failures (reservation
+        # misuse) previously left no on-disk evidence, and the in-flight
+        # batch success below can clear the reason before any status
+        # snapshot observes it, which turns an otherwise recoverable latch
+        # into an undiagnosable outage.
+        self._write_failure_marker(
+            self._failure_reason, self._unresolved_events, self._unresolved_bytes
+        )
 
     def _write_failure_marker(
         self, reason: str, events: int, byte_count: int
@@ -831,8 +844,12 @@ class ProgressPersistence:
         self._unresolved_bytes = max(
             self._unresolved_bytes, int(value.get("unresolved_bytes", 0) or 0)
         )
-        self._unresolved_since = float(value.get("failed_at", 0.0) or 0.0)
         if self._unresolved_events:
+            # A marker without unresolved durability (for example the
+            # evidence written by a latched-but-clean reservation failure
+            # that the watchdog already recycled) is informational only and
+            # must not resurrect a stale failure timestamp or reason.
+            self._unresolved_since = float(value.get("failed_at", 0.0) or 0.0)
             self._failure_reason = str(
                 value.get("reason") or "unresolved progress persistence failure"
             )
