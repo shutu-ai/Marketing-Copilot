@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import queue
 import tempfile
@@ -27,8 +28,11 @@ from .critical_path_profiler import CriticalPathProfiler
 from .projection_writer import ProjectionBackpressure, ProgressJournal
 
 
+logger = logging.getLogger(__name__)
+
 CAMPAIGN_LIMIT = 256
 AGGREGATE_SCHEMA_VERSION = 1
+DEFAULT_RESERVATION_EXHAUSTED_LIMIT = 64
 
 
 class ProgressPersistenceError(RuntimeError):
@@ -209,6 +213,7 @@ class ProgressPersistence:
         aggregate_path: str | os.PathLike[str] | None = None,
         aggregate_interval_seconds: float = 1.0,
         max_replay_events: int = 2_000_000,
+        reservation_exhausted_limit: int = DEFAULT_RESERVATION_EXHAUSTED_LIMIT,
         profiler: CriticalPathProfiler | None = None,
     ):
         self.journal = journal
@@ -222,6 +227,7 @@ class ProgressPersistence:
             0.1, float(aggregate_interval_seconds)
         )
         self.max_replay_events = max(0, int(max_replay_events))
+        self.reservation_exhausted_limit = max(0, int(reservation_exhausted_limit))
         self.profiler = profiler
 
         self._lock = threading.RLock()
@@ -259,6 +265,8 @@ class ProgressPersistence:
         self._applied_segments: dict[str, int] = {}
         self._unresolved_events = 0
         self._unresolved_bytes = 0
+        self._reservation_exhausted_events = 0
+        self._reservation_exhausted_logged = 0
         self._unresolved_since = 0.0
         self._durability_listeners: list[Callable[[list[dict]], None]] = []
         self._failure_path = (
@@ -401,7 +409,20 @@ class ProgressPersistence:
                 if not self._accepting:
                     return False
                 if not reservation.consume():
-                    self._mark_failure_locked("progress reservation exhausted")
+                    # A single reservation-slot anomaly must not stop the
+                    # pipeline: rejecting this event loses at most one
+                    # terminal/response record for this task (the checkpoint
+                    # fence already prevents any resend), which is strictly
+                    # bounded compared with the old global latch.  A runaway
+                    # accounting corruption still latches once the tolerated
+                    # budget is exceeded.
+                    self._reservation_exhausted_events += 1
+                    self._log_reservation_exhausted_locked(reservation, event)
+                    if self._reservation_exhausted_events > self.reservation_exhausted_limit:
+                        self._mark_failure_locked(
+                            "progress reservation exhausted beyond the tolerated "
+                            "budget; operator reconciliation is required"
+                        )
                     return False
                 item_bytes = reservation.bytes_per_slot
             else:
@@ -797,6 +818,57 @@ class ProgressPersistence:
             self._failure_reason, self._unresolved_events, self._unresolved_bytes
         )
 
+    def _log_reservation_exhausted_locked(
+        self, reservation: "ProgressReservation", event: dict
+    ) -> None:
+        # Forensic evidence for the reservation-exhaustion race first seen at
+        # the 2026-12-21 business-day cutoff tick.  The log line is the
+        # durable diagnosis (the old failure reason was erased by the
+        # in-flight batch before any snapshot observed it), so it carries the
+        # full slot state and the rejected event class.  Rate-limited: the
+        # first two occurrences, then every 16th, plus the latch boundary.
+        count = self._reservation_exhausted_events
+        if not (
+            count <= 2
+            or count % 16 == 0
+            or count == self.reservation_exhausted_limit + 1
+        ):
+            return
+        state = reservation.snapshot()
+        forensic = {
+            "worker": self.name,
+            "reservation_token": reservation.token,
+            "slots_total": state.get("slots_total"),
+            "slots_consumed": state.get("slots_consumed"),
+            "slots_claimed": state.get("slots_claimed"),
+            "slots_released": state.get("slots_released"),
+            "slots_open": state.get("slots_open"),
+            "exhausted_events": count,
+            "exhausted_limit": self.reservation_exhausted_limit,
+            "event_state": event.get("state"),
+            "campaign_type": event.get("campaign_type"),
+            "campaign_id": event.get("campaign_id"),
+        }
+        logger.warning(
+            "progress reservation exhausted without latching worker=%s "
+            "token=%s slots_total=%s consumed=%s claimed=%s released=%s "
+            "open=%s exhausted_events=%d limit=%d event_state=%s "
+            "campaign=%s:%s",
+            forensic["worker"],
+            forensic["reservation_token"],
+            forensic["slots_total"],
+            forensic["slots_consumed"],
+            forensic["slots_claimed"],
+            forensic["slots_released"],
+            forensic["slots_open"],
+            forensic["exhausted_events"],
+            forensic["exhausted_limit"],
+            forensic["event_state"],
+            forensic["campaign_type"],
+            forensic["campaign_id"],
+            extra=forensic,
+        )
+
     def _write_failure_marker(
         self, reason: str, events: int, byte_count: int
     ) -> None:
@@ -919,6 +991,9 @@ class ProgressPersistence:
                 "writer_oldest_age_ms": round(oldest_age_ms, 3),
                 "writer_errors": int(self._writer_errors),
                 "last_error": str(self._failure_reason),
+                "reservation_exhausted_events": int(
+                    self._reservation_exhausted_events
+                ),
                 "last_durable_at": float(self._last_durable_at or 0.0),
                 "journal_used_bytes": int(self._journal_used_bytes),
                 "journal_remaining_bytes": int(self._journal_remaining_bytes),
