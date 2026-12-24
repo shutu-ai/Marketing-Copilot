@@ -597,6 +597,34 @@ def send_failure_totals() -> dict | None:
     return totals
 
 
+def daily_send_failure_totals() -> dict | None:
+    """Return today's durable write_failed/response_error from the projection.
+
+    Read-only and cheap: the projection writer process already publishes its
+    bounded day aggregates in its status snapshot (the same read the
+    dashboard performs), so this is one small status-file read.  It never
+    opens DuckDB in this process and never touches the send workers.
+    ``None`` when the runtime is not active or the snapshot carries no
+    totals for the current business day.
+    """
+
+    try:
+        value = runtime()
+        snapshot = value.projection.snapshot()
+        current_day = str(getattr(value.spool, "current_business_day", ""))
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        return None
+    if not current_day:
+        return None
+    today = _daily_totals_by_day(snapshot).get(current_day)
+    if not today:
+        return None
+    return {
+        "write_failed": int(today.get("write_failed") or 0),
+        "response_error": int(today.get("response_error") or 0),
+    }
+
+
 def _counter_stats(counters: list[dict]) -> dict[str, int]:
     fields = (
         "accepted_tasks", "tasks_taken", "socket_written_events",

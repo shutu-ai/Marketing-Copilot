@@ -408,3 +408,75 @@ async def _test_out_of_order_duplicate_and_unknown_responses_keep_window_consist
         await transport.close()
         server.close()
         await server.wait_closed()
+
+
+def test_describe_submit_sm_error_names_known_codes():
+    from vnext.smpp_transport import describe_submit_sm_error
+
+    assert "0x0058" in describe_submit_sm_error(0x58)
+    assert "throttled" in describe_submit_sm_error(0x58)
+    assert "invalid_dst_addr" in describe_submit_sm_error(0x0B)
+    assert "status=65536" in describe_submit_sm_error(0x00010000)
+
+
+def test_rejected_submit_sm_resp_carries_reason_in_callback_event():
+    asyncio.run(_test_rejected_submit_sm_resp_carries_reason_in_callback_event())
+
+
+async def _test_rejected_submit_sm_resp_carries_reason_in_callback_event():
+    rejected = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        try:
+            command, _status, sequence, _body = await read_pdu(reader)
+            assert command == BIND_TRANSCEIVER
+            writer.write(HEADER.pack(22, BIND_TRANSCEIVER | RESPONSE_MASK, 0, sequence) + b"LOCAL\x00")
+            await writer.drain()
+            while True:
+                command, _status, sequence, _body = await read_pdu(reader)
+                if command != SUBMIT_SM:
+                    break
+                # ESME_RTHROTTLED: a realistic SMSC rejection status.
+                writer.write(HEADER.pack(16, SUBMIT_SM | RESPONSE_MASK, 0x58, sequence))
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    server = await asyncio.start_server(handler, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+
+    def callback(event):
+        rejected.append(event)
+
+    transport = AsyncSmppTransport(
+        {
+            "route_id": 1, "host": "127.0.0.1", "port": port,
+            "system_id": "test", "password": "test", "source_addr": "VNEXT",
+            "window_size": 2, "tps": 0, "timeout": 5, "enquire_interval": 0,
+        },
+        response_callback=callback,
+    )
+    try:
+        await asyncio.wait_for(
+            transport.send_task(destination_addr="251900000001", message="one"),
+            timeout=10,
+        )
+        deadline = asyncio.get_running_loop().time() + 3.0
+        while not rejected and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+        assert transport.response_error == 1
+        assert len(rejected) == 1
+        event = rejected[0]
+        assert event["success"] is False
+        assert event["status"] == 0x58
+        assert "throttled" in event["reason"]
+        assert "0x0058" in event["reason"]
+        # The worker journal error field reads exactly this key.
+        assert event.get("error", "") in ("", None)
+    finally:
+        await transport.close()
+        server.close()
+        await server.wait_closed()

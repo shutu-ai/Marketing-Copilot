@@ -509,7 +509,31 @@ _VNEXT_SEND_FAILURE_CODES = (
     ("write_failed", "VNEXT_WRITE_FAILED", "error"),
     ("response_error", "VNEXT_SMSC_REJECTED", "warning"),
 )
+_VNEXT_SEND_FAILURE_LABELS = {
+    "write_failed": "send write failures",
+    "response_error": "SMSC rejections",
+}
 _VNEXT_SEND_HEALTH_STATE: Optional[dict] = None
+
+
+def _vnext_send_alert_min_delta() -> int:
+    """Burst threshold that separates a page-worthy delta from a trickle.
+
+    The worker counters behind this check are cumulative across business
+    days, so the diff is authoritative while any "total" derived from them
+    is not.  A delta of ``min_delta`` or more between two checks keeps the
+    class severity; a smaller trickle is recorded at ``info`` so the
+    evidence stays visible in the operations list without paging anyone.
+    ``0`` restores alert-on-every-occurrence behaviour.
+    """
+
+    raw = os.environ.get("MC_VNEXT_SEND_ALERT_MIN_DELTA", "").strip()
+    if not raw:
+        return 10
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 10
 
 
 def vnext_send_health() -> int:
@@ -519,12 +543,16 @@ def vnext_send_health() -> int:
     snapshots and logs only, so the operations exception table would never
     see it.  This check diffs the in-memory worker counter snapshot against
     the previous observation and appends one deduplicated event per failure
-    class when the counter advanced.  It reads no send-path state that is
-    not already maintained in memory, does not open DuckDB outside the
-    deduplicated event write, and never touches the send workers, so the
-    scheduling and sending hot paths are unaffected.  The first observation
-    after a process start only establishes the baseline (a restart must not
-    replay the whole day's failures as one event).
+    class when the counter advanced.  The event message reports the true
+    daily count read from the projection writer's published day aggregates
+    (one small status-file read; never a second DuckDB connection) plus the
+    cumulative counter, because the cumulative value spans business days
+    and must not be presented as "today".  Deltas below the burst threshold
+    are demoted to ``info``.  The check reads no send-path state that is
+    not already maintained in memory and never touches the send workers, so
+    the scheduling and sending hot paths are unaffected.  The first
+    observation after a process start only establishes the baseline (a
+    restart must not replay the whole day's failures as one event).
     """
     global _VNEXT_SEND_HEALTH_STATE
     if not _vnext_active():
@@ -540,19 +568,28 @@ def vnext_send_health() -> int:
     if previous is None:
         _VNEXT_SEND_HEALTH_STATE = dict(totals)
         return 0
+    try:
+        daily = vnext_service.daily_send_failure_totals()
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        daily = None
+    min_delta = _vnext_send_alert_min_delta()
     recorded = 0
     for field, code, severity in _VNEXT_SEND_FAILURE_CODES:
         current = int(totals.get(field, 0))
         delta = current - int(previous.get(field, 0))
         _VNEXT_SEND_HEALTH_STATE[field] = current
-        if delta > 0:
-            operations_service.event(
-                "vnext_send", code,
-                f"New vnext send failures since last check: {delta} (day total: {current})",
-                severity=severity,
-                context={"delta": delta, "day_total": current},
-            )
-            recorded += 1
+        if delta <= 0:
+            continue
+        today_value = int(daily[field]) if daily and field in daily else None
+        scope = f"today: {today_value}, " if today_value is not None else ""
+        operations_service.event(
+            "vnext_send", code,
+            f"New vnext {_VNEXT_SEND_FAILURE_LABELS[field]} since last check: "
+            f"{delta} ({scope}cumulative: {current})",
+            severity=severity if delta >= min_delta else "info",
+            context={"delta": delta, "today": today_value, "cumulative": current},
+        )
+        recorded += 1
     return recorded
 
 

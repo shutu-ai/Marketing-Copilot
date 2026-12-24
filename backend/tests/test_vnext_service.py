@@ -662,3 +662,47 @@ def test_vnext_dashboard_does_not_scan_legacy_send_table(monkeypatch):
     assert stats["pipeline"] == "vnext"
     assert stats["today_sent_count"] == 4
     assert not any("sms_tasks" in sql for sql in statements)
+
+
+def test_daily_send_failure_totals_reads_current_day_from_projection(tmp_path, monkeypatch):
+    fake = _FakeRuntime(tmp_path)
+
+    class Projection:
+        def snapshot(self):
+            return {
+                "daily_totals": [
+                    {
+                        "business_day": "2000-01-01",
+                        "response_error": 999,
+                        "write_failed": 999,
+                        "response_success": 1,
+                    },
+                    {
+                        "business_day": fake.spool.current_business_day,
+                        "response_error": 3,
+                        "write_failed": 0,
+                        "response_success": 41,
+                    },
+                ],
+            }
+
+    fake.projection = Projection()
+    monkeypatch.setattr(vnext_service, "_RUNTIME", fake)
+
+    assert vnext_service.daily_send_failure_totals() == {
+        "write_failed": 0,
+        "response_error": 3,
+    }
+
+
+def test_daily_send_failure_totals_returns_none_without_current_day(tmp_path, monkeypatch):
+    fake = _FakeRuntime(tmp_path)
+
+    class Projection:
+        def snapshot(self):
+            return {"daily_totals": [{"business_day": "2000-01-01", "response_error": 5}]}
+
+    fake.projection = Projection()
+    monkeypatch.setattr(vnext_service, "_RUNTIME", fake)
+
+    assert vnext_service.daily_send_failure_totals() is None

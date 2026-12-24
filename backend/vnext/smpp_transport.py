@@ -35,6 +35,25 @@ FLASH_DCS_DEFAULT_ALPHABET = 0xF0
 FLASH_DCS_UCS2 = 0x18
 SMPP_TON_ALNUM = 0x05
 
+# Frequently returned submit_sm_resp error statuses.  The numeric code is
+# always included in the journaled reason text; these names only aid on-call
+# triage after the in-memory response event is gone.
+_COMMON_SUBMIT_SM_ERROR_NAMES = {
+    0x0000000A: "invalid_src_addr",
+    0x0000000B: "invalid_dst_addr",
+    0x0000000E: "msg_queue_full",
+    0x00000058: "throttled",
+}
+
+
+def describe_submit_sm_error(status: int) -> str:
+    """One-line durable reason text for a rejected submit_sm_resp."""
+
+    value = int(status) & 0xFFFFFFFF
+    name = _COMMON_SUBMIT_SM_ERROR_NAMES.get(value, "")
+    suffix = f" {name}" if name else ""
+    return f"submit_sm_resp rejected status={value} (0x{value:04X}){suffix}"
+
 
 class SmppTransportError(RuntimeError):
     pass
@@ -453,10 +472,12 @@ class AsyncSmppTransport:
                         self.response_success += 1
                         self._record_rate("response_success")
                         self.response_observed_success += 1
+                        reason = ""
                     else:
                         self.response_error += 1
                         self._record_rate("response_error")
                         self.response_observed_error += 1
+                        reason = describe_submit_sm_error(status)
                     self._window.release()
                     latency = max(0.0, time.monotonic() - pending.sent_at)
                     self.response_latency_samples.append(latency)
@@ -465,6 +486,7 @@ class AsyncSmppTransport:
                         "sequence": sequence,
                         "status": int(status),
                         "success": status == ESME_ROK,
+                        "reason": reason,
                         "latency_seconds": latency,
                         "body_length": len(body),
                         "context": dict(pending.context or {}),
